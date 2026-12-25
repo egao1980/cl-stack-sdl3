@@ -1,0 +1,11 @@
+include/SDL3/*.h are the 75 public headers installed by the build of
+
+  https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+  15668511 bytes
+  SHA-256 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+
+as scripts/build-sdl3.ps1 runs it for windows-amd64 (prefix/include/SDL3 of
+that build). Licence: zlib (LICENSES/SDL-zlib.txt).
+
+Refresh after a pin change by copying prefix/include/SDL3 of a new build.
+Do not edit these files.

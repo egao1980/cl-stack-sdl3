@@ -1,0 +1,28 @@
+cl-stack-sdl3 bundles shared libraries of SDL3, built from the upstream source
+and distributed as platform overlays of the package. The Lisp code of the
+binding is under the MIT license (LICENSE). The bundled library is not: it is
+under the licences below, whose texts are in LICENSES/.
+
+SDL
+  Source:   https://github.com/libsdl-org/SDL, release release-3.4.22
+  Archive:  https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+            15668511 bytes
+            SHA-256 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+  Licence:  zlib (LICENSES/SDL-zlib.txt, the LICENSE.txt of that archive)
+            Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+
+HIDAPI (compiled into the library, from src/hidapi of the same archive)
+  Licence:  HIDAPI is offered under three licences; it is used here under the
+            BSD-style one (LICENSES/hidapi-BSD-3-Clause.txt, the
+            LICENSE-bsd.txt of that directory).
+
+yuv2rgb (compiled into the library, from src/video/yuv2rgb of the same archive)
+  Licence:  BSD 3-clause (LICENSES/yuv2rgb-BSD-3-Clause.txt, the LICENSE of
+            that directory).
+
+The archive's CREDITS.md and the headers of its source files name further
+contributors and the origins of smaller parts (the C library routines in
+src/libm and src/stdlib among them); those files are in the archive above.
+
+The vendored headers under vendor/sdl3/include/SDL3 are the unmodified public
+headers that the build of that archive installs (see vendor/sdl3/ORIGIN).

@@ -1,0 +1,12 @@
+/build/
+/lib/
+/native/
+*.fasl
+.qlot/
+cl-repo.lock
+.cl-repository/
+.team-solve/
+*.dx64fsl
+*.lx64fsl
+*.wx64fsl
+.DS_Store
