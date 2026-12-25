@@ -331,3 +331,59 @@
        (ok (not (search "+sdl-probe-kind-one+" generated :test #'char-equal)) "nor its enum members")
        (ok (not (search "sdl-probe-pair" generated :test #'char-equal)) "nor its structs")
        (ok (search (quoted "9.8.7") generated))))))
+
+(defun generate-from-lines (lines)
+  "What the generator writes for a header of LINES, or the text of its error as a
+second value."
+  (call-with-include-directory
+   (list (first *probe-headers*) (cons "SDL_lines.h" lines))
+   (lambda (directory)
+     (handler-case
+         (with-output-to-string (out)
+           (gen:generate-bindings :stream out :include-directory directory
+                                  :headers '("SDL_version.h" "SDL_lines.h")))
+       (error (condition)
+         (values nil (princ-to-string condition)))))))
+
+(deftest-parametrize generator-refuses-what-it-would-get-wrong
+    ((named lines)
+     :ids ("stray-token-before-extern-c" "macro-that-opens-extern-c"
+           "ellipsis-of-a-callback" "va-list-of-a-callback"
+           "enum-member-above-int" "enum-member-counted-above-int" "enum-member-below-int"
+           "int-shifted-out-of-range" "literal-above-64-bits" "shift-above-64-bits")
+     ("SDL_STRAY_MACRO"
+      '("typedef unsigned int Uint32;" "SDL_STRAY_MACRO" "extern \"C\" {" "#define SDL_AFTER 7"
+        "extern SDL_DECLSPEC int SDLCALL SDL_A(void);" "}"))
+     ("SDL_BEGIN"
+      '("SDL_BEGIN {" "extern SDL_DECLSPEC int SDLCALL SDL_A(void);" "}"))
+     ("SDL_F"
+      '("typedef struct SDL_W SDL_W;"
+        "extern SDL_DECLSPEC int SDLCALL SDL_F(SDL_W *w, void (SDLCALL *cb)(void *u, ...), void *u);"))
+     ("SDL_G"
+      '("extern SDL_DECLSPEC int SDLCALL SDL_G(void (SDLCALL *cb)(void *u, va_list ap));"))
+     ("SDL_E_BIG" '("typedef enum { SDL_E_BIG = 0x80000000, SDL_E_AFTER } SDL_E;"))
+     ("SDL_E_AFTER" '("typedef enum { SDL_E_MOST = 0x7FFFFFFF, SDL_E_AFTER } SDL_E;"))
+     ("SDL_E_LOW" '("typedef enum { SDL_E_LOW = -2147483649 } SDL_E;"))
+     ("SDL_SHIFT31" '("#define SDL_SHIFT31 (1 << 31)"))
+     ("SDL_TOOBIG" '("#define SDL_TOOBIG 0x1FFFFFFFFFFFFFFFFull"))
+     ("SDL_FAR" '("#define SDL_FAR (0xFFull << 60)")))
+  (multiple-value-bind (generated message) (generate-from-lines lines)
+    (ok (null generated) "the generator writes nothing")
+    (ok (search named message) "its error names the declaration")))
+
+(deftest generator-takes-what-is-in-range
+  (let ((generated (generate-from-lines
+                    '("typedef unsigned int Uint32;"
+                      "extern \"C\" {"
+                      "typedef enum { SDL_E_LEAST = -2147483648, SDL_E_MOST = 0x7FFFFFFF } SDL_E;"
+                      "#define SDL_HIGH_BIT (1u << 31)"
+                      "#define SDL_ALL_BITS SDL_UINT64_C(0xFFFFFFFFFFFFFFFF)"
+                      "extern SDL_DECLSPEC int SDLCALL SDL_H(void (SDLCALL *cb)(void *u, int n), void *u);"
+                      "extern SDL_DECLSPEC int SDLCALL SDL_I(void (SDLCALL *cb)(void *u, ...), ...);"
+                      "}"))))
+    (ok (stringp generated))
+    (dolist (value '("-2147483648" "2147483647" "2147483648" "18446744073709551615"))
+      (ok (search value generated) value))
+    (ok (search (quoted "SDL_H") generated) "a callback parameter is no reason to skip a prototype")
+    (ok (search "(cb :pointer)" generated :test #'char-equal))
+    (ok (not (search (quoted "SDL_I") generated)) "a prototype with its own ... is skipped")))

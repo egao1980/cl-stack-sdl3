@@ -98,6 +98,19 @@
        (ok (equal (truename loaded) (truename (sdl3:sdl3-library-path)))
            "sdl3-library-path still names the loaded library")))))
 
+(deftest the-loaded-library-in-another-case-is-the-same-file
+  (if (uiop:os-windows-p)
+      (let* ((loaded (sdl3:sdl3-library-path))
+             (directory (namestring (uiop:pathname-directory-pathname loaded))))
+        (dolist (spelling (list (string-upcase directory) (string-downcase directory)))
+          (let ((result (handler-case (sdl3:load-sdl3-library :directory spelling)
+                          (sdl3:sdl3-error (condition) condition))))
+            (ok (pathnamep result) (format nil "~A is no second library" spelling))
+            (ok (and (pathnamep result)
+                     (string-equal (namestring loaded) (namestring result)))
+                "the loaded file is returned"))))
+      (skip "file names are case-sensitive here")))
+
 (deftest missing-library-retry-searches-again
   (call-with-empty-directory
    (lambda (directory)
@@ -111,6 +124,36 @@
          (setf result (sdl3:load-sdl3-library :directory directory)))
        (ok (= 2 signals) "retry searched the directory again and signalled again")
        (ok (null result))))))
+
+(deftest missing-library-use-value-of-a-missing-file-signals-again
+  (call-with-empty-directory
+   (lambda (directory)
+     (let ((missing (merge-pathnames "nope.dll" directory))
+           (loaded (sdl3:sdl3-library-path))
+           (tried '()) (restarts '()) (result :unset))
+       (handler-bind ((sdl3:sdl3-library-not-found
+                        (lambda (condition)
+                          (push (sdl3:sdl3-library-not-found-tried condition) tried)
+                          (push (mapcar #'restart-name (compute-restarts condition)) restarts)
+                          (case (length tried)
+                            (1 (use-value (namestring missing) condition))
+                            (2 (invoke-restart (find-restart 'sdl3:retry condition)))
+                            (3 (use-value missing condition))
+                            (4 (use-value loaded condition))
+                            (t (continue condition))))))
+         (setf result (handler-case (sdl3:load-sdl3-library :directory directory)
+                        (file-error (condition) condition))))
+       (setf tried (reverse tried))
+       (ok (not (typep result 'condition)) "no file-error escapes")
+       (ok (= 4 (length tried)) "each file that is not there signals sdl3-library-not-found again")
+       (ok (every (lambda (names)
+                    (subsetp '(use-value sdl3:retry continue) names))
+                  restarts)
+           "with use-value, retry and continue every time")
+       (ok (equal (list missing) (second tried)) "it names the file that was given")
+       (ok (equal (first tried) (third tried)) "retry goes back to the search")
+       (ok (and (pathnamep result) (equal (truename loaded) (truename result)))
+           "a file that exists ends it")))))
 
 (deftest float-traps-are-masked-inside-the-wrapper
   (ok (macro-function 'sdl3:with-sdl3-float-traps) "with-sdl3-float-traps is a macro")

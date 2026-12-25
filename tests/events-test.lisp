@@ -73,6 +73,44 @@
          "an unknown subsystem name is an error")
      (ok (null (sdl3:close-sdl3)) "and opens nothing"))))
 
+(cffi:defcallback drop-every-event :uint8 ((userdata :pointer) (event :pointer))
+  (declare (ignore userdata event))
+  0)
+
+(deftest a-call-that-fails-without-a-message-says-so
+  (flet ((push-error ()
+           (handler-case (progn (sdl3:push-user-event :code 1) nil)
+             (sdl3:sdl3-call-error (condition) condition))))
+    (testing "SDL is closed: SDL_PushEvent fails and sets no error"
+      (ffi:sdl-clear-error)
+      (let ((seen (push-error)))
+        (ok seen)
+        (ok (equal "SDL_PushEvent" (sdl3:sdl3-call-error-function seen)))
+        (ok (plusp (length (sdl3:sdl3-call-error-message seen))) "the message is not empty")
+        (ok (search "no message from SDL" (princ-to-string seen)) "the report says it"))
+      (ok (cffi:null-pointer-p (ffi:sdl-get-window-from-id 4242)))
+      (let ((stale (ffi:sdl-get-error)))
+        (ok (plusp (length stale)) "an earlier call left a message")
+        (let ((seen (push-error)))
+          (ok seen)
+          (ok (not (search stale (princ-to-string seen))) "it is not reported")
+          (ok (search "no message from SDL" (princ-to-string seen))))))
+    (testing "an event filter drops the event: an older message is not taken for this failure"
+      (call-in-sdl3
+       '(:events)
+       (lambda ()
+         (ffi:sdl-set-event-filter (cffi:callback drop-every-event) (cffi:null-pointer))
+         (unwind-protect
+              (progn
+                (ok (cffi:null-pointer-p (ffi:sdl-get-window-from-id 4242)))
+                (let ((stale (ffi:sdl-get-error)))
+                  (ok (plusp (length stale)) "an earlier call left a message")
+                  (let ((seen (push-error)))
+                    (ok seen)
+                    (ok (not (search stale (princ-to-string seen))) "it is not reported")
+                    (ok (search "no message from SDL" (princ-to-string seen))))))
+           (ffi:sdl-set-event-filter (cffi:null-pointer) (cffi:null-pointer))))))))
+
 (deftest main-thread-predicate
   (call-in-sdl3
    '(:events)
@@ -240,6 +278,54 @@
            (ok (equal (list :type :unknown :code ffi:+sdl-event-clipboard-update+) unknown)
                "an event this slice does not decode is (:type :unknown :code <its type>)")
            (ok (eq :quit (getf quit :type)))))))))
+
+(deftest-parametrize text-that-is-not-utf-8-is-still-an-event
+    ((octets first last) :ids ("surrogate" "cut-short" "stray-continuation" "overlong")
+     ('(#x61 #xED #xA0 #x80 #xFF #x62) #\a #\b)
+     ('(#x61 #xF0 #x9F #x98) #\a #\ufffd)
+     ('(#x80 #x62) #\ufffd #\b)
+     ('(#xC0 #x80 #x62) #\ufffd #\b))
+  (call-in-sdl3
+   '(:events)
+   (lambda ()
+     (drain-events)
+     (cffi:with-foreign-object (text :uint8 (1+ (length octets)))
+       (loop for octet in (append octets '(0))
+             for index from 0
+             do (setf (cffi:mem-aref text :uint8 index) octet))
+       (ok (push-event '(:struct ffi:sdl-text-input-event)
+                       :type ffi:+sdl-event-text-input+ :window-id 8 :text text))
+       (ok (sdl3:push-user-event :code 5))
+       (let* ((event (handler-case (sdl3:poll-event)
+                       (error (condition) (list :type condition))))
+              (string (getf event :text)))
+         (ok (eq :text-input (getf event :type)) "no condition: the event is returned")
+         (ok (eql 8 (getf event :window-id)))
+         (ok (and (stringp string)
+                  (find #\ufffd string)
+                  (eql first (char string 0))
+                  (eql last (char string (1- (length string)))))
+             "the bad octets read as replacement characters, the rest as it is"))
+       (ok (eql 5 (getf (sdl3:poll-event) :code)) "the next event follows")))))
+
+(deftest nil-means-that-the-queue-is-empty
+  ;; A poll that pumps leaves SDL's poll sentinel in the queue: SDL_PollEvent is
+  ;; false there although events wait behind it.
+  (call-in-sdl3
+   '(:events)
+   (lambda ()
+     (flet ((user (code) (list :type :user :code code :window-id 0)))
+       (drain-events)
+       (dolist (next (list #'sdl3:poll-event
+                           (lambda () (sdl3:wait-event 0))
+                           (lambda () (sdl3:wait-event 1))))
+         (ok (sdl3:push-user-event :code 1))
+         (ok (equal (user 1) (sdl3:poll-event)))
+         (ok (sdl3:push-user-event :code 2))
+         (ok (sdl3:push-user-event :code 3))
+         (ok (equal (user 2) (funcall next)) "an event that waits is returned, not NIL")
+         (ok (equal (user 3) (funcall next)) "in queue order")
+         (ok (null (funcall next)) "then the queue is empty"))))))
 
 (deftest wait-event-times-out
   (call-in-sdl3
