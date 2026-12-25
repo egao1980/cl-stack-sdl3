@@ -40,6 +40,13 @@
                                   collect (merge-pathnames name place)))))
     (values (find-if #'uiop:file-exists-p tried) tried)))
 
+(defun same-file-p (path other)
+  "True when the truenames PATH and OTHER name one file. Windows file names are
+case-insensitive, and TRUENAME there keeps the case it was given."
+  (or (uiop:pathname-equal path other)
+      (and (uiop:os-windows-p)
+           (string-equal (uiop:native-namestring path) (uiop:native-namestring other)))))
+
 (defun open-library (file)
   "Make FILE the loaded SDL3 library and return the loaded pathname. The file
 that is loaded is not opened again. A file the linker refuses is CFFI's
@@ -49,7 +56,7 @@ LOAD-FOREIGN-LIBRARY-ERROR, with the linker's message."
     (cond ((null loaded)
            (cffi:load-foreign-library path)
            (setf *loaded-library* path))
-          ((uiop:pathname-equal path (truename loaded))
+          ((same-file-p path (truename loaded))
            loaded)
           (t
            (error 'sdl3-library-already-loaded :loaded loaded :requested path)))))
@@ -58,27 +65,33 @@ LOAD-FOREIGN-LIBRARY-ERROR, with the linker's message."
   "Load the SDL3 library and return its pathname. With no DIRECTORY the search
 is $CL_STACK_SDL3_NATIVE, native/, lib/<pair>/ of the system; with one, only
 there. No file: SDL3-LIBRARY-NOT-FOUND, with the restarts USE-VALUE (a library
-file to load), RETRY (search again) and CONTINUE (return NIL)."
-  (loop
-    (multiple-value-bind (found tried) (find-sdl3-library directory)
-      (when found
-        (return (open-library found)))
-      (restart-case
-          (error 'sdl3-library-not-found :platform (sdl3-platform)
-                                         :overlay (sdl3-overlay)
-                                         :tried tried)
-        (use-value (file)
-          :report "Load a library file you name."
-          :interactive (lambda ()
-                         (format *query-io* "~&SDL3 library file: ")
-                         (finish-output *query-io*)
-                         (list (pathname (read-line *query-io*))))
-          (return (open-library file)))
-        (retry ()
-          :report "Search for the SDL3 library again.")
-        (continue ()
-          :report "Go on without the SDL3 library."
-          (return nil))))))
+file to load), RETRY (search again) and CONTINUE (return NIL). A file given to
+USE-VALUE that does not exist signals it again, with the same restarts."
+  (let ((named nil))
+    (loop
+      (multiple-value-bind (found tried)
+          (if named
+              (values (and (uiop:file-exists-p named) named) (list named))
+              (find-sdl3-library directory))
+        (when found
+          (return (open-library found)))
+        (restart-case
+            (error 'sdl3-library-not-found :platform (sdl3-platform)
+                                           :overlay (sdl3-overlay)
+                                           :tried tried)
+          (use-value (file)
+            :report "Load a library file you name."
+            :interactive (lambda ()
+                           (format *query-io* "~&SDL3 library file: ")
+                           (finish-output *query-io*)
+                           (list (pathname (read-line *query-io*))))
+            (setf named (merge-pathnames file)))
+          (retry ()
+            :report "Search for the SDL3 library again."
+            (setf named nil))
+          (continue ()
+            :report "Go on without the SDL3 library."
+            (return nil)))))))
 
 ;; At ASDF load: the component found no library, so search as LOAD-SDL3-LIBRARY
 ;; does and signal what it signals.

@@ -66,7 +66,8 @@ the system's own SDL are never used.
 
 With no library the load ends in the error `cl-stack-sdl3:sdl3-library-not-found`. Its report names the
 platform, the overlay and the files tried. Its restarts are `use-value` (a library file to load),
-`cl-stack-sdl3:retry` (search again) and `continue` (go on without the library).
+`cl-stack-sdl3:retry` (search again) and `continue` (go on without the library). A file given to
+`use-value` that does not exist signals the error again, with the same restarts.
 
 ## Two packages
 
@@ -102,9 +103,16 @@ platform, the overlay and the files tried. Its restarts are `use-value` (a libra
 
 An event is a fresh plist that starts with `:type`: `:quit`, `:user`, `:window` (with `:event`, such as
 `:resized`), `:key-down`, `:key-up`, `:mouse-motion`, `:mouse-button-down`, `:mouse-button-up`,
-`:mouse-wheel`, `:text-input`. Any other is `(:type :unknown :code <the SDL event type>)`.
+`:mouse-wheel`, `:text-input`. Any other is `(:type :unknown :code <the SDL event type>)`. Octets of a
+text that are not UTF-8 read as U+FFFD.
 
-One image holds one SDL library: asking for a second, different file is an error.
+- `poll-event` and `(wait-event 0)` return NIL only when the queue is empty.
+- A `timeout-ms` that is negative or not an integer is a `type-error`. So is an empty `subsystems` list,
+  or a name in it that is not an SDL subsystem.
+- When SDL gives no reason for a failure, the message of `sdl3-call-error` is `"no message from SDL"`.
+  `push-user-event` clears the thread's `SDL_GetError` text first, so an older message is not reported.
+- One image holds one SDL library: asking for a second, different file is an `sdl3-error`. The loaded file
+  under another spelling of its case is the same file on Windows.
 
 ```lisp
 (cl-stack-sdl3:open-sdl3 :subsystems '(:events))
@@ -142,12 +150,30 @@ then:
 Commit the headers and `src/bindings.lisp` together. A test fails when the committed file is not the
 generator's output. The generator needs no compiler and no network. It reads both branches of every
 `#if`; where they define a type twice, the first one counts (SDL writes the 64-bit one first). A type
-it does not know is an error.
+it does not know is an error. So are a block of declarations whose opening it cannot read (a stray word
+before `extern "C" {`), a callback parameter that itself takes `...` or a `va_list`, an enum member that
+is no `int`, and a constant that does not fit its C type.
+
+## Known limits
+
+- Two different definitions of one type (under `#if`, or in two headers) are not reported: the first one
+  counts, in file-name order.
+- A macro that names a constant defined further down gets no constant, and `#undef` is ignored. Neither
+  occurs in the bound headers of SDL 3.4.22.
+- The generator does not know the C type of a constant used by name, nor 32-bit unsigned overflow: only
+  the 64-bit range is checked there.
+- An unknown all-capital `SDL_` type is taken for an annotation: the generator still stops, but its
+  message names the next word.
+- If two `SDL_EVENT_WINDOW_*` members had one value, the `:event` keyword could be either. SDL 3.4.22 has
+  none but `FIRST` and `LAST`, which are left out.
+- `open-sdl3` checks `subsystems` even when SDL is open already.
+- The condition for a second library file has no exported name: handle `sdl3-error`.
 
 ## Tests
 
 ```sh
-cl-repo test
+cl-repo test       # Linux, macOS
+cl-repo.cmd test   # Windows
 ```
 
 The GUI test opens SDL and creates a hidden window with an OpenGL ES 3.0 context, so it needs a desktop

@@ -60,8 +60,11 @@ TYPE-ERROR: SDL_Init of nothing succeeds and leaves SDL closed."
 
 (defun call-error (function &optional (message (cl-stack-sdl3.ffi:sdl-get-error)))
   "Signal that the C function named FUNCTION failed. Call it right after the call,
-or with the MESSAGE taken then."
-  (error 'sdl3-call-error :function function :message message))
+or with the MESSAGE taken then. Some failures set no message: the condition says so."
+  (error 'sdl3-call-error :function function
+                          :message (if (plusp (length message))
+                                       message
+                                       "no message from SDL")))
 
 (defun sdl3-open-p ()
   (plusp (cl-stack-sdl3.ffi:sdl-was-init 0)))

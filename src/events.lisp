@@ -43,14 +43,26 @@ of the SDL_EVENT_WINDOW_* constants after that prefix."
   (event-plist kind event '(:struct cl-stack-sdl3.ffi:sdl-mouse-button-event)
                :window-id :button :clicks :down :x :y))
 
+(defun utf-8-text (pointer)
+  "The NUL-terminated UTF-8 at POINTER as a string; \"\" for NULL. SDL's own decoder
+reads it: octets that are not UTF-8 become U+FFFD and nothing is signalled. (CFFI's
+string conversion signals an error, and the event would be lost.)"
+  (with-output-to-string (out)
+    (unless (cffi:null-pointer-p pointer)
+      (cffi:with-foreign-object (place :pointer)
+        (setf (cffi:mem-ref place :pointer) pointer)
+        (loop for code = (cffi:foreign-funcall "SDL_StepUTF8" :pointer place
+                                                              :pointer (cffi:null-pointer)
+                                                              :uint32)
+              until (zerop code)
+              do (write-char (code-char code) out))))))
+
 (defun text-event-plist (event)
   "The text is decoded here: SDL frees it at the next event."
   (let ((struct '(:struct cl-stack-sdl3.ffi:sdl-text-input-event)))
     (list :type :text-input
           :window-id (cffi:foreign-slot-value event struct :window-id)
-          :text (or (cffi:foreign-string-to-lisp (cffi:foreign-slot-value event struct :text)
-                                                 :encoding :utf-8)
-                    ""))))
+          :text (utf-8-text (cffi:foreign-slot-value event struct :text)))))
 
 (defun event-value (event)
   "The SDL_Event at EVENT as a fresh plist."
@@ -80,21 +92,31 @@ of the SDL_EVENT_WINDOW_* constants after that prefix."
           (t
            (list :type :unknown :code type)))))
 
+(defun take-queued-event (event)
+  "Move the oldest queued event to the SDL_Event at EVENT, without pumping; false
+when the queue is empty. SDL_PollEvent is false at the poll sentinel too, the mark
+SDL puts behind the events of one pump, although events may wait behind it."
+  (plusp (cl-stack-sdl3.ffi:sdl-peep-events event 1 cl-stack-sdl3.ffi:+sdl-getevent+
+                                            cl-stack-sdl3.ffi:+sdl-event-first+
+                                            cl-stack-sdl3.ffi:+sdl-event-last+)))
+
 (defun poll-event ()
   "The next event as a plist, or NIL when the queue is empty. Never blocks."
   (with-sdl3-float-traps
     (cffi:with-foreign-object (event '(:union cl-stack-sdl3.ffi:sdl-event))
-      (when (cl-stack-sdl3.ffi:sdl-poll-event event)
+      (when (or (cl-stack-sdl3.ffi:sdl-poll-event event)
+                (take-queued-event event))
         (event-value event)))))
 
 (defun wait-event (&optional timeout-ms)
   "The next event as a plist, waiting for one. With TIMEOUT-MS, NIL when none came
-in that many milliseconds."
+in that many milliseconds. TIMEOUT-MS is a non-negative integer."
   (check-type timeout-ms (or null (integer 0 #x7FFFFFFF)))
   (with-sdl3-float-traps
     (cffi:with-foreign-object (event '(:union cl-stack-sdl3.ffi:sdl-event))
       (cond ((if timeout-ms
-                 (cl-stack-sdl3.ffi:sdl-wait-event-timeout event timeout-ms)
+                 (or (cl-stack-sdl3.ffi:sdl-wait-event-timeout event timeout-ms)
+                     (take-queued-event event))
                  (cl-stack-sdl3.ffi:sdl-wait-event event))
              (event-value event))
             (timeout-ms nil)
@@ -111,5 +133,7 @@ wakes a WAIT-EVENT that blocks on the UI thread. SDL3-CALL-ERROR when SDL refuse
       (let ((struct '(:struct cl-stack-sdl3.ffi:sdl-user-event)))
         (setf (cffi:foreign-slot-value event struct :type) cl-stack-sdl3.ffi:+sdl-event-user+
               (cffi:foreign-slot-value event struct :code) code))
+      ;; SDL_PushEvent can fail and set no message: an older one must not pass for its own
+      (cl-stack-sdl3.ffi:sdl-clear-error)
       (or (cl-stack-sdl3.ffi:sdl-push-event event)
           (call-error "SDL_PushEvent")))))

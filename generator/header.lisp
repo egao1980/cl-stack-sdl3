@@ -157,6 +157,15 @@ and every other character alone."
       (push (nreverse part) parts))
     (nreverse parts)))
 
+(defun outer-tokens (tokens)
+  "The TOKENS that are not inside parentheses."
+  (let ((depth 0))
+    (loop for token in tokens
+          when (token= token ")") do (decf depth)
+          when (and (zerop depth) (not (token= token ")")) (not (token= token "(")))
+            collect token
+          when (token= token "(") do (incf depth))))
+
 (defun split-group (tokens open close)
   "TOKENS start with OPEN. Two values: the tokens up to the CLOSE that matches,
 and the tokens after it. The second value is :OPEN when nothing matches."
@@ -231,7 +240,8 @@ the words around ## pasted."
 without its semicolon. The braces of extern \"C\" are dropped, and so is an
 inline function with its body. A function-like macro that writes a typedef is
 expanded where a declaration starts: that is how SDL_vulkan.h names its handles.
-With STRICT a brace that does not close is an error."
+With STRICT a brace that does not close is an error. So is, always, a brace group
+that would be dropped although it is an extern \"C\" block or exports a function."
   (let ((items '()) (pending '()) (type-macros '()))
     (loop while tokens
           do (let* ((token (pop tokens))
@@ -256,6 +266,10 @@ With STRICT a brace that does not close is an error."
                       (if (equal pending '("\"C\"" "extern"))
                           (setf pending '())
                           (multiple-value-bind (inside after) (split-group (cons token tokens) "{" "}")
+                            (when (or (equal (first pending) "\"C\"")
+                                      (has-token-p "SDL_DECLSPEC" inside))
+                              (error "Cannot read what stands before the brace of a block of declarations:~%  ~{~A~^ ~} {"
+                                     (reverse pending)))
                             (when (eq after :open)
                               (when strict
                                 (error "No closing brace after~%  ~{~A~^ ~}" (reverse pending)))
@@ -298,41 +312,61 @@ u and l suffixes), or NIL when TOKEN is not one."
                always (digit-char-p (char digits index) radix))
          (parse-integer digits :start start :radix radix))))
 
-(defun integer-value (tokens constants)
+(defun integer-value (name tokens constants)
   "The value of the integer constant expression TOKENS, or NIL when it holds
 anything but integer literals, names in the table CONSTANTS, parentheses,
-SDL_UINT64_C( ), unary -, << and |."
-  (labels ((fail () (return-from integer-value nil))
-           (next-p (token) (token= (first tokens) token))
-           (expect (token) (if (next-p token) (pop tokens) (fail)))
-           (alternatives ()
-             (let ((value (shifted)))
-               (loop while (next-p "|")
-                     do (pop tokens)
-                        (setf value (logior value (shifted))))
-               value))
-           (shifted ()
-             (let ((value (unary)))
-               (loop while (next-p "<")
-                     do (pop tokens)
-                        (expect "<")
-                        (let ((count (unary)))
-                          (unless (<= 0 count 63) (fail))
-                          (setf value (ash value count))))
-               value))
-           (unary ()
-             (cond ((next-p "-") (pop tokens) (- (unary)))
-                   ((next-p "SDL_UINT64_C") (pop tokens) (grouped))
-                   ((next-p "(") (grouped))
-                   ((word-p (first tokens))
-                    (let ((token (pop tokens)))
-                      (or (integer-literal token) (gethash token constants) (fail))))
-                   (t (fail))))
-           (grouped ()
-             (expect "(")
-             (prog1 (alternatives) (expect ")"))))
-    (let ((value (alternatives)))
-      (if tokens nil value))))
+SDL_UINT64_C( ), unary -, << and |. An error that gives NAME when a value on the
+way fits no 64-bit type, or is an int in C (made of literals with no suffix that
+are ints) and does not fit one."
+  (let ((expression tokens))
+    ;; Each reader returns the value and whether C computes it as an int. A name
+    ;; counts as no int: its type is not recorded.
+    (labels ((fail () (return-from integer-value nil))
+             (next-p (token) (token= (first tokens) token))
+             (expect (token) (if (next-p token) (pop tokens) (fail)))
+             (in-range (value int-p)
+               (unless (typep value (if int-p
+                                        '(signed-byte 32)
+                                        '(or (signed-byte 64) (unsigned-byte 64))))
+                 (error "~A is outside the range of its C type: ~{~A~^ ~}" name expression))
+               (values value int-p))
+             (alternatives ()
+               (multiple-value-bind (value int-p) (shifted)
+                 (loop while (next-p "|")
+                       do (pop tokens)
+                          (multiple-value-bind (more more-int-p) (shifted)
+                            (setf value (logior value more)
+                                  int-p (and int-p more-int-p))))
+                 (values value int-p)))
+             (shifted ()
+               (multiple-value-bind (value int-p) (unary)
+                 (loop while (next-p "<")
+                       do (pop tokens)
+                          (expect "<")
+                          (let ((count (unary)))
+                            (unless (<= 0 count 63) (fail))
+                            (setf value (in-range (ash value count) int-p))))
+                 (values value int-p)))
+             (unary ()
+               (cond ((next-p "-")
+                      (pop tokens)
+                      (multiple-value-bind (value int-p) (unary)
+                        (in-range (- value) int-p)))
+                     ((next-p "SDL_UINT64_C") (pop tokens) (values (grouped) nil))
+                     ((next-p "(") (grouped))
+                     ((word-p (first tokens))
+                      (let* ((token (pop tokens))
+                             (literal (integer-literal token)))
+                        (if literal
+                            (in-range literal (and (typep literal '(signed-byte 32))
+                                                   (not (find (char token (1- (length token))) "uUlL"))))
+                            (values (or (gethash token constants) (fail)) nil))))
+                     (t (fail))))
+             (grouped ()
+               (expect "(")
+               (multiple-value-prog1 (alternatives) (expect ")"))))
+      (let ((value (alternatives)))
+        (if tokens nil value)))))
 
 ;;; --- types ---
 
@@ -494,7 +528,9 @@ after SDLCALL is the function's name, however it is spelled."
 
 (defun read-prototype (tokens types)
   "TOKENS start after extern SDL_DECLSPEC. The PROTOTYPE, or for a prototype
-that is skipped its name: one with ... or a va_list in its parameters."
+that is skipped its name: one with ... or a va_list among its own parameters. One
+with them only in the parameters of a callback is an error: it is no variadic
+function, and no Lisp callback can be passed to it."
   (let* ((clean (remove-annotations tokens types))
          (open (position "(" clean :test #'equal))
          (name (and open (plusp open) (nth (1- open) clean))))
@@ -503,25 +539,35 @@ that is skipped its name: one with ... or a va_list in its parameters."
     (multiple-value-bind (inside after) (split-group (nthcdr open clean) "(" ")")
       (when after
         (error "Cannot read what follows the parameters of~%  ~{~A~^ ~}" tokens))
-      (if (or (has-token-p "..." inside) (has-token-p "va_list" inside))
-          name
-          (make-prototype
-           :name name
-           :result (read-type (subseq clean 0 (1- open)) tokens)
-           :parameters (unless (equal inside '("void"))
-                         (mapcar (lambda (part) (read-parameter part tokens))
-                                 (split-tokens inside ","))))))))
+      (flet ((variadic-p (tokens)
+               (or (has-token-p "..." tokens) (has-token-p "va_list" tokens))))
+        (cond ((variadic-p (outer-tokens inside))
+               name)
+              ((variadic-p inside)
+               (error "A callback parameter with ... or a va_list is not supported:~%  ~{~A~^ ~}"
+                      tokens))
+              (t
+               (make-prototype
+                :name name
+                :result (read-type (subseq clean 0 (1- open)) tokens)
+                :parameters (unless (equal inside '("void"))
+                              (mapcar (lambda (part) (read-parameter part tokens))
+                                      (split-tokens inside ","))))))))))
 
 (defun read-enum (inside bindings)
-  "Record the members of an enum, the tokens INSIDE its braces."
+  "Record the members of an enum, the tokens INSIDE its braces. They are ints in
+C, and so is every value of the enum that crosses the FFI."
   (let ((next 0))
     (dolist (part (remove nil (split-tokens inside ",")))
       (destructuring-bind (name &optional equals &rest expression) part
         (let ((value (cond ((null equals) next)
                            ((token= equals "=")
-                            (integer-value expression (bindings-values-by-name bindings))))))
+                            (integer-value name expression
+                                           (bindings-values-by-name bindings))))))
           (unless (and value (word-p name))
             (error "Cannot read the enum member ~{~A~^ ~}." part))
+          (unless (typep value '(signed-byte 32))
+            (error "The enum member ~A is ~D, which is no int." name value))
           (add-constant name value bindings)
           (setf next (1+ value)))))))
 
@@ -540,7 +586,8 @@ that is skipped its name: one with ... or a va_list in its parameters."
                              (multiple-value-bind (inside after)
                                  (split-group (nthcdr bracket part) "[" "]")
                                (or (and (null after)
-                                        (integer-value inside (bindings-values-by-name bindings)))
+                                        (integer-value "An array length" inside
+                                                       (bindings-values-by-name bindings)))
                                    (error "Cannot read the array~%  ~{~A~^ ~}" tokens))))))
                 (multiple-value-bind (type name)
                     ;; after a comma the base type of the first name holds
@@ -562,7 +609,8 @@ that is skipped its name: one with ... or a va_list in its parameters."
 (defun read-define-constant (define bindings)
   "Record the constant of an object-like macro with an integer body."
   (unless (define-function-p define)
-    (let ((value (integer-value (define-body define) (bindings-values-by-name bindings))))
+    (let ((value (integer-value (define-name define) (define-body define)
+                                (bindings-values-by-name bindings))))
       (when value
         (add-constant (define-name define) value bindings)))))
 
