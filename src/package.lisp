@@ -1,3 +1,32 @@
 (defpackage #:cl-stack-sdl3
   (:use #:cl)
-  (:documentation "SDL3. The binding is not written yet: this system loads the native library only."))
+  (:documentation "SDL3 binding for cl-stack UI backends: library loading, conditions, the session and events as Lisp values. The generated functions are in CL-STACK-SDL3.FFI. Apps do not call it.")
+  (:export
+   ;; the native library
+   #:sdl3-platform
+   #:sdl3-library-path
+   #:load-sdl3-library
+   #:check-sdl3-version
+   ;; conditions and the one restart name CL does not have
+   #:sdl3-error
+   #:sdl3-library-not-found
+   #:sdl3-library-not-found-platform
+   #:sdl3-library-not-found-overlay
+   #:sdl3-library-not-found-tried
+   #:sdl3-version-mismatch
+   #:sdl3-version-mismatch-expected
+   #:sdl3-version-mismatch-actual
+   #:sdl3-call-error
+   #:sdl3-call-error-function
+   #:sdl3-call-error-message
+   #:retry
+   ;; session
+   #:open-sdl3
+   #:close-sdl3
+   #:call-with-sdl3-float-traps
+   #:with-sdl3-float-traps
+   #:sdl3-main-thread-p
+   ;; events
+   #:poll-event
+   #:wait-event
+   #:push-user-event))
