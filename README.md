@@ -8,12 +8,12 @@ backend of `ui-protocol` (slice UI1 of
 [ui.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#self-drawn-backend-on-impeller-ui)).
 Applications do not call it: they use `ui-protocol`. It is for people who write or debug a UI backend.
 
-**Status:** Windows x86-64 with SBCL. Nothing is published yet.
+**Status:** Windows x86-64 with SBCL. The only overlay built and published is `windows-amd64`; Linux and macOS are not built.
 
 | | |
 |--|--|
 | ASDF | `cl-stack-sdl3` (and `cl-stack-sdl3/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:<sdl-ver>.<rev>` (not published yet) |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.0` |
 | Version | `3.4.22.0`: SDL 3.4.22 plus the package revision |
 | Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) |
 
