@@ -1,35 +1,26 @@
 # cl-stack-sdl3
 
-[SDL3](https://github.com/libsdl-org/SDL) (windows, input, text input with an
-input method, clipboard, cursors, OpenGL ES / Vulkan / Metal surfaces), with
-the shared library built from source and shipped as
-[cl-repository](https://github.com/egao1980/cl-repository) platform overlays.
-The library is loaded at ASDF load.
+[SDL3](https://github.com/libsdl-org/SDL) (windows, input, text input with an input method, clipboard,
+cursors, OpenGL ES / Vulkan / Metal surfaces) built from source as
+[cl-repository](https://github.com/egao1980/cl-repository) platform overlays, and a CFFI binding
+generated from the SDL headers. It is the window layer under `ui-backend-impeller`, the self-drawn
+backend of `ui-protocol` (slice UI1 of
+[ui.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#self-drawn-backend-on-impeller-ui)).
+Applications do not call it: they use `ui-protocol`. It is for people who write or debug a UI backend.
 
-**Status: natives only.** The repository holds the build script for
-`windows-amd64` and the headers of that build. The CFFI binding is not
-written yet and nothing is published.
-
-The Lisp code is MIT. The bundled SDL library is zlib-licensed, with HIDAPI
-and yuv2rgb (both BSD 3-clause) compiled in: see [NOTICE](NOTICE) and
-[LICENSES/](LICENSES).
+**Status:** Windows x86-64 with SBCL. Nothing is published yet.
 
 | | |
 |--|--|
-| ASDF | `cl-stack-sdl3` |
+| ASDF | `cl-stack-sdl3` (and `cl-stack-sdl3/generator`, a development tool) |
 | GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:<sdl-ver>.<rev>` (not published yet) |
-| Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) (slice UI1) |
-| Upstream | [libsdl-org/SDL](https://github.com/libsdl-org/SDL) **3.4.22**, built from source |
-| Contract | [ui.md, "Self-drawn backend on Impeller (UI)"](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#self-drawn-backend-on-impeller-ui) |
+| Version | `3.4.22.0`: SDL 3.4.22 plus the package revision |
+| Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) |
 
-## Platforms
+## Licence and source
 
-| OS | Arch | State |
-|----|------|-------|
-| windows | amd64 | `scripts/build-sdl3.ps1` (MSVC, static C runtime) |
-| linux, darwin | | later (slice UI6) |
-
-## What is fetched and built
+The Lisp code is MIT ([LICENSE](LICENSE)). The bundled SDL library is zlib-licensed, with HIDAPI and
+yuv2rgb (both BSD 3-clause) compiled in: see [NOTICE](NOTICE) and [LICENSES/](LICENSES).
 
 | | SDL |
 |--|--|
@@ -40,34 +31,124 @@ and yuv2rgb (both BSD 3-clause) compiled in: see [NOTICE](NOTICE) and
 | SHA-256 | `60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427` |
 | Licence | zlib |
 
-The build script checks the archive against the size and the hash before
-unpacking it and stops on a mismatch. No prebuilt binary is taken, nothing
-else is downloaded, and nothing is installed outside the checkout.
+The build script checks the archive against the size and the hash before unpacking it and stops on a
+mismatch. No prebuilt binary is taken, nothing else is downloaded, and nothing is installed outside
+the checkout.
 
-Build options: one shared library, Release, SDL's defaults for the
-subsystems (OpenGL, OpenGL ES, Vulkan, HIDAPI on), no static library, no test
-library, no tests, no examples. On Windows the C runtime is static, so
-`SDL3.dll` imports system DLLs only (`KERNEL32 USER32 GDI32 WINMM IMM32 ole32
-OLEAUT32 VERSION ADVAPI32 SETUPAPI SHELL32`).
+## What is built
 
-Built on 2026-12-25 with MSVC 19.52 (Visual Studio 2026 Build Tools), CMake
-and Ninja: `SDL3.dll`, 3012096 bytes, in about 30 seconds.
+| Overlay | File | State |
+|---------|------|-------|
+| `windows-amd64` | `SDL3.dll` | `scripts/build-sdl3.ps1` (MSVC, static C runtime) |
+| linux, darwin | | later (slice UI6) |
 
-`vendor/sdl3/include/SDL3/` holds the 75 public headers that build installed
-(see `vendor/sdl3/ORIGIN`): the binding will be generated from them.
+Build options: one shared library, Release, SDL's defaults for the subsystems (OpenGL, OpenGL ES,
+Vulkan, HIDAPI on), no static library, no test library, no tests, no examples. On Windows the C runtime
+is static, so `SDL3.dll` imports system DLLs only (`KERNEL32 USER32 GDI32 WINMM IMM32 ole32 OLEAUT32
+VERSION ADVAPI32 SETUPAPI SHELL32`).
 
-## Consumer
+Built on 2026-12-25 with MSVC 19.52 (Visual Studio 2026 Build Tools), CMake and Ninja: `SDL3.dll`,
+3012096 bytes, in about 30 seconds.
+
+`vendor/sdl3/include/SDL3/` holds the 75 public headers that build installed (see
+`vendor/sdl3/ORIGIN`). The binding is generated from them.
+
+## Loading
 
 ```lisp
-(asdf:load-system "cl-stack-sdl3")   ; finds and opens the SDL3 library
+(asdf:load-system "cl-stack-sdl3")
 ```
 
-The library is looked for in `$CL_STACK_SDL3_NATIVE`, then `native/` (the
-installed overlay), then `lib/<os>-<arch>/` (a checkout). It is not optional
-and there is no fall-back to a system SDL.
+This loads the library by absolute path and checks its version (`SDL_GetVersion`) against the headers
+the bindings were generated from. There is no `load-*` or `ensure-*` call to make. The search order is
+`$CL_STACK_SDL3_NATIVE`, `native/` (the installed overlay), `lib/<os>-<arch>/` (a checkout). `PATH` and
+the system's own SDL are never used.
+
+With no library the load ends in the error `cl-stack-sdl3:sdl3-library-not-found`. Its report names the
+platform, the overlay and the files tried. Its restarts are `use-value` (a library file to load),
+`cl-stack-sdl3:retry` (search again) and `continue` (go on without the library).
+
+## Two packages
+
+- `cl-stack-sdl3.ffi` is generated (`src/bindings.lisp`) and never edited by hand. It covers the 19
+  headers a UI backend needs (`(cl-stack-sdl3.generator:bound-headers)`): one function per fixed-arity
+  prototype (281 of 293), one constant per enum member and integer macro (`+sdl-event-quit+`,
+  `+sdlk-return+`), one foreign struct per struct with members and the union `sdl-event`,
+  `(sdl3-bindings)` (an alist of C name and symbol in header order) and `(sdl3-header-version)`.
+  - Names: `SDL_CreateWindow` is `sdl-create-window`, `SDL_GL_CreateContext` is
+    `sdl-gl-create-context`, `SDL_FRect` is `(:struct sdl-f-rect)`. Slots are keywords: `windowID` is
+    `:window-id`.
+  - Prototypes with `...` or a `va_list` (`SDL_Log`, `SDL_SetError`, 12 in all) are not bound.
+  - Types: `bool` is T / NIL; a `const char *` parameter or result is `:string` (NULL reads as NIL; to
+    pass NULL, pass `(cffi:null-pointer)`); every other pointer, handle and callback is `:pointer`. A
+    `char *` result without `const` (`SDL_GetClipboardText`) is a `:pointer` the caller frees with
+    `sdl-free`. A pointer member of a struct is always `:pointer`.
+  - String macros (`SDL_HINT_*`, `SDL_PROP_*`) and function-like macros have no constant: write the
+    string or the arithmetic.
+- `cl-stack-sdl3` is written by hand:
+
+| Name | Does |
+|------|------|
+| `(sdl3-platform)` | the overlay pair of this image, such as `"windows-amd64"` |
+| `(sdl3-library-path)` | the library file that was loaded, or NIL |
+| `(load-sdl3-library &key directory)` | loads the library and returns its path; with `directory`, looks only there |
+| `(check-sdl3-version &optional expected)` | the library's version when it equals `expected`, else `sdl3-version-mismatch` (restart `continue`) |
+| `(open-sdl3 &key subsystems)`, `(close-sdl3)` | `SDL_Init` (default `(:video :events)`) and `SDL_Quit`; T when they changed the state. `open-sdl3` signals `sdl3-call-error` with SDL's message when SDL cannot start |
+| `(with-sdl3-float-traps &body)`, `(call-with-sdl3-float-traps thunk)` | run with `:invalid :divide-by-zero :overflow :inexact` masked |
+| `(sdl3-main-thread-p)` | T on the thread that opened SDL |
+| `(poll-event)` | the next event, or NIL |
+| `(wait-event &optional timeout-ms)` | the next event, waiting for one; NIL after the timeout |
+| `(push-user-event &key code)` | queues a user event; wakes a `wait-event` from another thread |
+
+An event is a fresh plist that starts with `:type`: `:quit`, `:user`, `:window` (with `:event`, such as
+`:resized`), `:key-down`, `:key-up`, `:mouse-motion`, `:mouse-button-down`, `:mouse-button-up`,
+`:mouse-wheel`, `:text-input`. Any other is `(:type :unknown :code <the SDL event type>)`.
+
+One image holds one SDL library: asking for a second, different file is an error.
+
+```lisp
+(cl-stack-sdl3:open-sdl3 :subsystems '(:events))
+(cl-stack-sdl3:push-user-event :code 42)
+(cl-stack-sdl3:wait-event 1000)   ; => (:TYPE :USER :CODE 42 :WINDOW-ID 0)
+(cl-stack-sdl3:close-sdl3)
+```
+
+## Threading
+
+- SDL belongs to one thread: the one that calls `open-sdl3`. Every other call (generated functions, GL
+  calls, `poll-event`, `wait-event`, `close-sdl3`) comes from that thread. The binding does not check
+  this.
+- `push-user-event` and `sdl3-main-thread-p` are the calls other threads may make.
+- Mask float traps around each call into SDL or GL (`with-sdl3-float-traps`). The functions of
+  `cl-stack-sdl3` mask their own. The generated functions are raw calls: they mask nothing and check no
+  error.
 
 ## Build the native library locally
 
 ```powershell
-.\scripts\build-sdl3.ps1                   # → lib\windows-amd64\SDL3.dll
+.\scripts\build-sdl3.ps1                   # -> lib\windows-amd64\SDL3.dll
 ```
+
+## Re-run the generator
+
+After a pin change, replace the headers under `vendor/sdl3/include/SDL3/` (unmodified, with `ORIGIN`),
+then:
+
+```lisp
+(asdf:load-system "cl-stack-sdl3/generator")
+(cl-stack-sdl3.generator:write-bindings-file)   ; replaces src/bindings.lisp
+```
+
+Commit the headers and `src/bindings.lisp` together. A test fails when the committed file is not the
+generator's output. The generator needs no compiler and no network. It reads both branches of every
+`#if`; where they define a type twice, the first one counts (SDL writes the 64-bit one first). A type
+it does not know is an error.
+
+## Tests
+
+```sh
+cl-repo test
+```
+
+The GUI test opens SDL and creates a hidden window with an OpenGL ES 3.0 context, so it needs a desktop
+session and a driver with an ES profile. It is never skipped.
