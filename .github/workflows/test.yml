@@ -27,14 +27,13 @@ jobs:
         run: ./scripts/build-sdl3.ps1
 
       # The runner has no driver with an OpenGL ES profile. SDL then looks for
-      # ANGLE on PATH: the copy inside the runner's own Edge, on Direct3D's
-      # software renderer.
-      - name: ANGLE from the runner's Edge
+      # ANGLE on PATH: the copy that comes with the runner's own browsers.
+      - name: ANGLE from the runner's browser
         shell: pwsh
         run: |
-          $egl = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\Edge*" -Recurse -Filter libEGL.dll -ErrorAction SilentlyContinue |
+          $egl = Get-ChildItem "$env:ProgramFiles\Google\Chrome", "$env:ProgramFiles\Mozilla Firefox" -Recurse -Filter libEGL.dll -ErrorAction SilentlyContinue |
             Where-Object { Test-Path (Join-Path $_.DirectoryName "libGLESv2.dll") } | Select-Object -First 1
-          if (-not $egl) { throw "no libEGL.dll with libGLESv2.dll under Microsoft\Edge*" }
+          if (-not $egl) { throw "no libEGL.dll with libGLESv2.dll in Chrome or Firefox" }
           $dir = Join-Path $env:RUNNER_TEMP "angle"
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item (Join-Path $egl.DirectoryName "libEGL.dll"), (Join-Path $egl.DirectoryName "libGLESv2.dll") $dir
