@@ -73,7 +73,7 @@ platform, the overlay and the files tried. Its restarts are `use-value` (a libra
 
 - `cl-stack-sdl3.ffi` is generated (`src/bindings.lisp`) and never edited by hand. It covers the 19
   headers a UI backend needs (`(cl-stack-sdl3.generator:bound-headers)`): one function per fixed-arity
-  prototype (281 of 293), one constant per enum member and integer macro (`+sdl-event-quit+`,
+  prototype (284 of 296), one constant per enum member and integer macro (`+sdl-event-quit+`,
   `+sdlk-return+`), one foreign struct per struct with members and the union `sdl-event`,
   `(sdl3-bindings)` (an alist of C name and symbol in header order) and `(sdl3-header-version)`.
   - Names: `SDL_CreateWindow` is `sdl-create-window`, `SDL_GL_CreateContext` is

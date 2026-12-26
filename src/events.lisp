@@ -78,9 +78,7 @@ string conversion signals an error, and the event would be lost.)"
     (unless (cffi:null-pointer-p pointer)
       (cffi:with-foreign-object (place :pointer)
         (setf (cffi:mem-ref place :pointer) pointer)
-        (loop for code = (cffi:foreign-funcall "SDL_StepUTF8" :pointer place
-                                                              :pointer (cffi:null-pointer)
-                                                              :uint32)
+        (loop for code = (cl-stack-sdl3.ffi:sdl-step-utf8 place (cffi:null-pointer))
               until (zerop code)
               do (write-char (code-char code) out))))))
 

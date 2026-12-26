@@ -15,7 +15,7 @@
 (defun bound-headers ()
   "A fresh list of the headers the binding covers, in binding order. A string is
 a whole header. A list is a header and the only functions taken from it."
-  (list (list "SDL_stdinc.h" "SDL_malloc" "SDL_free")
+  (list (list "SDL_stdinc.h" "SDL_malloc" "SDL_free" "SDL_StepUTF8" "SDL_StepBackUTF8" "SDL_UCS4ToUTF8")
         "SDL_error.h" "SDL_version.h" "SDL_log.h" "SDL_hints.h" "SDL_properties.h"
         "SDL_init.h" "SDL_timer.h" "SDL_rect.h" "SDL_video.h" "SDL_scancode.h"
         "SDL_keycode.h" "SDL_keyboard.h" "SDL_mouse.h" "SDL_events.h" "SDL_clipboard.h"
