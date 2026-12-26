@@ -14,15 +14,17 @@
   (ok (equal *bound-headers* (gen:bound-headers))
       "the generator binds the headers of the contract, in its order")
   (let ((prototypes (header-prototypes)))
-    (ok (= 293 (length prototypes))
-        "the bound headers declare 291 functions, plus SDL_malloc and SDL_free")
+    (ok (= 296 (length prototypes))
+        "the bound headers declare 291 functions, plus five of SDL_stdinc.h")
     (ok (= 10 (length (c-names-of-kind :variadic))) "10 of them are variadic")
     (ok (= 2 (length (c-names-of-kind :va-list))) "2 take a va_list")
-    (ok (= 281 (length (fixed-c-names))))
-    (ok (= 293 (length (remove-duplicates (mapcar #'car prototypes) :test #'string=)))
+    (ok (= 284 (length (fixed-c-names))))
+    (ok (= 296 (length (remove-duplicates (mapcar #'car prototypes) :test #'string=)))
         "no name is declared twice")
-    (ok (equal '("SDL_malloc" "SDL_free" "SDL_OutOfMemory") (subseq (fixed-c-names) 0 3))
-        "header order: the two of SDL_stdinc.h, then SDL_error.h")
+    (ok (equal '("SDL_malloc" "SDL_free" "SDL_StepUTF8" "SDL_StepBackUTF8" "SDL_UCS4ToUTF8"
+                 "SDL_OutOfMemory")
+               (subseq (fixed-c-names) 0 6))
+        "header order: the five of SDL_stdinc.h, then SDL_error.h")
     (ok (equal "SDL_Metal_GetLayer" (first (last (fixed-c-names)))))
     (ok (eq :variadic (cdr (assoc "SDL_Log" prototypes :test #'string=))))
     (ok (eq :variadic (cdr (assoc "SDL_SetError" prototypes :test #'string=))))
@@ -79,6 +81,26 @@
         (push symbol stray)))
     (ok (null stray)
         (format nil "every exported function is a binding listed in (sdl3-bindings)~@[; stray: ~{~A~^ ~}~]" stray))))
+
+(defun sdl-names-called-by-name (text)
+  "The SDL names that the Lisp source TEXT gives CFFI itself, past the generated bindings."
+  (loop for operator in '("foreign-funcall" "foreign-symbol-pointer" "defcfun")
+        nconc (loop for start = (search operator text) then (search operator text :start2 (1+ start))
+                    while start
+                    for name = (position-if-not (lambda (char)
+                                                  (find char '(#\Space #\Newline #\Return #\Tab #\()))
+                                                text :start (+ start (length operator)))
+                    when (and name (eql name (search "\"SDL_" text :start2 name)))
+                      collect (subseq text (1+ name) (position #\" text :start (1+ name))))))
+
+(deftest every-sdl-call-goes-through-the-generated-package
+  (ok (equal '("SDL_Quit" "SDL_Init")
+             (sdl-names-called-by-name
+              "(foreign-funcall \"SDL_Quit\" :void) (foreign-funcall \"puts\") (defcfun (\"SDL_Init\" f) :int)"))
+      "the search finds one")
+  (dolist (file (remove "bindings" (source-files) :key #'pathname-name :test #'string=))
+    (ok (null (sdl-names-called-by-name (uiop:read-file-string file)))
+        (format nil "~A calls no SDL function by its C name" (file-namestring file)))))
 
 (deftest lisp-names-follow-the-rule
   (let ((bindings (ffi:sdl3-bindings)))

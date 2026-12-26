@@ -48,7 +48,8 @@
              :documentation "The C name of the function that failed, such as \"SDL_Init\".")
    (message :initarg :message :reader sdl3-call-error-message
             :documentation "The text of SDL_GetError right after the call, or \"no message from SDL\" when it was empty."))
-  (:documentation "A call into SDL failed.")
+  (:documentation "A call into SDL failed, or one into Windows: START-TEXT-INPUT and STOP-TEXT-INPUT
+call SetInputScope, and the message is its HRESULT then.")
   (:report (lambda (condition stream)
              (format stream "~A failed: ~A"
                      (sdl3-call-error-function condition)
