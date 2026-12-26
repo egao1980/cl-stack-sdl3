@@ -29,19 +29,46 @@ of the SDL_EVENT_WINDOW_* constants after that prefix."
                collect slot
                collect (cffi:foreign-slot-value event struct slot))))
 
+(defun pointer-event-plist (kind event struct &rest slots)
+  "EVENT-PLIST and :MOD, the modifiers SDL has as held now: the C event carries none."
+  (append (apply #'event-plist kind event struct slots)
+          (list :mod (cl-stack-sdl3.ffi:sdl-get-mod-state))))
+
 (defun window-event-plist (event type)
   (list* :type :window
          :event (svref *window-event-names* (- type cl-stack-sdl3.ffi:+sdl-event-window-first+))
          (cddr (event-plist :window event '(:struct cl-stack-sdl3.ffi:sdl-window-event)
                             :window-id :data1 :data2))))
 
+(defun keycode-character (keycode)
+  "The graphic character KEYCODE stands for, or NIL: a key without one, a control character
+such as Enter's, or U+FFFD, SDL's sign for a key that gives several characters."
+  (unless (or (< keycode 32)
+              (<= 127 keycode 159)
+              (<= #xD800 keycode #xDFFF)
+              (= keycode #xFFFD)
+              (>= keycode char-code-limit)) ; SDL's bits for keys without a character
+    (code-char keycode)))
+
+(defun key-character (event)
+  "What the keyboard layout gives for the key of the SDL_KeyboardEvent at EVENT with its
+modifiers, or NIL. NIL too on another thread than SDL's: SDL_GetKeyFromScancode reads the
+layout without a lock."
+  (when (cl-stack-sdl3.ffi:sdl-is-main-thread)
+    (let ((struct '(:struct cl-stack-sdl3.ffi:sdl-keyboard-event)))
+      (keycode-character
+       (cl-stack-sdl3.ffi:sdl-get-key-from-scancode (cffi:foreign-slot-value event struct :scancode)
+                                                    (cffi:foreign-slot-value event struct :mod)
+                                                    nil)))))
+
 (defun key-event-plist (kind event)
-  (event-plist kind event '(:struct cl-stack-sdl3.ffi:sdl-keyboard-event)
-               :window-id :scancode :key :mod :down :repeat))
+  (append (event-plist kind event '(:struct cl-stack-sdl3.ffi:sdl-keyboard-event)
+                       :window-id :scancode :key :mod :down :repeat)
+          (list :character (key-character event))))
 
 (defun button-event-plist (kind event)
-  (event-plist kind event '(:struct cl-stack-sdl3.ffi:sdl-mouse-button-event)
-               :window-id :button :clicks :down :x :y))
+  (pointer-event-plist kind event '(:struct cl-stack-sdl3.ffi:sdl-mouse-button-event)
+                       :window-id :button :clicks :down :x :y))
 
 (defun utf-8-text (pointer)
   "The NUL-terminated UTF-8 at POINTER as a string; \"\" for NULL. SDL's own decoder
@@ -64,6 +91,12 @@ string conversion signals an error, and the event would be lost.)"
           :window-id (cffi:foreign-slot-value event struct :window-id)
           :text (utf-8-text (cffi:foreign-slot-value event struct :text)))))
 
+(defun system-theme ()
+  "The system's theme, :LIGHT or :DARK. NIL when SDL does not know it."
+  (let ((theme (cl-stack-sdl3.ffi:sdl-get-system-theme)))
+    (cond ((= theme cl-stack-sdl3.ffi:+sdl-system-theme-light+) :light)
+          ((= theme cl-stack-sdl3.ffi:+sdl-system-theme-dark+) :dark))))
+
 (defun event-value (event)
   "The SDL_Event at EVENT as a fresh plist."
   (let ((type (cffi:foreign-slot-value event '(:union cl-stack-sdl3.ffi:sdl-event) :type)))
@@ -78,17 +111,20 @@ string conversion signals an error, and the event would be lost.)"
           ((= type cl-stack-sdl3.ffi:+sdl-event-key-up+)
            (key-event-plist :key-up event))
           ((= type cl-stack-sdl3.ffi:+sdl-event-mouse-motion+)
-           (event-plist :mouse-motion event '(:struct cl-stack-sdl3.ffi:sdl-mouse-motion-event)
-                        :window-id :state :x :y :xrel :yrel))
+           (pointer-event-plist :mouse-motion event '(:struct cl-stack-sdl3.ffi:sdl-mouse-motion-event)
+                                :window-id :state :x :y :xrel :yrel))
           ((= type cl-stack-sdl3.ffi:+sdl-event-mouse-button-down+)
            (button-event-plist :mouse-button-down event))
           ((= type cl-stack-sdl3.ffi:+sdl-event-mouse-button-up+)
            (button-event-plist :mouse-button-up event))
           ((= type cl-stack-sdl3.ffi:+sdl-event-mouse-wheel+)
-           (event-plist :mouse-wheel event '(:struct cl-stack-sdl3.ffi:sdl-mouse-wheel-event)
-                        :window-id :x :y :direction :mouse-x :mouse-y))
+           (pointer-event-plist :mouse-wheel event '(:struct cl-stack-sdl3.ffi:sdl-mouse-wheel-event)
+                                :window-id :x :y :direction :mouse-x :mouse-y))
           ((= type cl-stack-sdl3.ffi:+sdl-event-text-input+)
            (text-event-plist event))
+          ((= type cl-stack-sdl3.ffi:+sdl-event-system-theme-changed+)
+           ;; the C event does not say which theme it is now
+           (list :type :system-theme-changed :theme (system-theme)))
           (t
            (list :type :unknown :code type)))))
 
@@ -101,7 +137,9 @@ SDL puts behind the events of one pump, although events may wait behind it."
                                             cl-stack-sdl3.ffi:+sdl-event-last+)))
 
 (defun poll-event ()
-  "The next event as a plist, or NIL when the queue is empty. Never blocks."
+  "The next event as a plist, or NIL when the queue is empty. Never blocks. When an event
+watch failed since the last call, SDL3-EVENT-WATCH-ERROR, and no event is taken."
+  (signal-watch-failure)
   (with-sdl3-float-traps
     (cffi:with-foreign-object (event '(:union cl-stack-sdl3.ffi:sdl-event))
       (when (or (cl-stack-sdl3.ffi:sdl-poll-event event)
@@ -110,8 +148,10 @@ SDL puts behind the events of one pump, although events may wait behind it."
 
 (defun wait-event (&optional timeout-ms)
   "The next event as a plist, waiting for one. With TIMEOUT-MS, NIL when none came
-in that many milliseconds. TIMEOUT-MS is a non-negative integer."
+in that many milliseconds. TIMEOUT-MS is a non-negative integer. When an event watch failed
+since the last call, SDL3-EVENT-WATCH-ERROR, before the wait."
   (check-type timeout-ms (or null (integer 0 #x7FFFFFFF)))
+  (signal-watch-failure)
   (with-sdl3-float-traps
     (cffi:with-foreign-object (event '(:union cl-stack-sdl3.ffi:sdl-event))
       (cond ((if timeout-ms
@@ -121,6 +161,14 @@ in that many milliseconds. TIMEOUT-MS is a non-negative integer."
              (event-value event))
             (timeout-ms nil)
             (t (call-error "SDL_WaitEvent"))))))
+
+(defun add-event-watch (function)
+  "Have FUNCTION called with each event, the plist POLL-EVENT gives, when SDL queues it: on
+the thread that queues it, inside SDL's call, float traps masked. Returns a token for
+REMOVE-EVENT-WATCH. An error or a non-local exit ends the call of FUNCTION and nothing more:
+the next POLL-EVENT or WAIT-EVENT signals it as an SDL3-EVENT-WATCH-ERROR. The watch stays."
+  (check-type function function)
+  (add-watch (lambda (event) (funcall function (event-value event)))))
 
 (defun push-user-event (&key (code 0))
   "Queue an SDL_EVENT_USER event with CODE and return T. Any thread may call it: it

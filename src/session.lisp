@@ -66,8 +66,111 @@ or with the MESSAGE taken then. Some failures set no message: the condition says
                                        message
                                        "no message from SDL")))
 
+(defun check-sdl3-call (value function)
+  "VALUE, the result of a raw call of the C function named FUNCTION. SDL3-CALL-ERROR with
+SDL's message when VALUE is NIL or a null pointer. Any other value, 0 too, is returned."
+  (if (or (null value)
+          (and (cffi:pointerp value) (cffi:null-pointer-p value)))
+      (call-error function)
+      value))
+
 (defun sdl3-open-p ()
   (plusp (cl-stack-sdl3.ffi:sdl-was-init 0)))
+
+;;; Event watches. SDL has one C callback for all of them and a number for each, the token,
+;;; that finds the function in a table. SDL calls it with its own lock held, on any thread:
+;;; *WATCH-LOCK* is never held around a call into SDL or of a watch, so the two cannot block
+;;; each other. A token is never used twice: one that is still in SDL's list after its removal
+;;; finds nothing.
+
+(defvar *watch-lock* (bordeaux-threads:make-lock "cl-stack-sdl3 event watches")
+  "Guards *WATCHES*, *LAST-TOKEN* and *WATCH-FAILURE*.")
+
+(defvar *watches* (make-hash-table)
+  "By token, the function of a pointer to an SDL_Event.")
+
+(defvar *last-token* 0)
+
+(defvar *watch-failure* nil
+  "The first SDL3-EVENT-WATCH-ERROR that is not signalled yet, or NIL.")
+
+(defvar *in-watch* nil
+  "True while this thread is in a watch.")
+
+(defun keep-watch-failure (cause)
+  "Keep the failure for the next POLL-EVENT or WAIT-EVENT. Of several the first is kept and
+the others are counted."
+  (bordeaux-threads:with-lock-held (*watch-lock*)
+    (if *watch-failure*
+        (incf (event-watch-error-others *watch-failure*))
+        (setf *watch-failure* (make-condition 'sdl3-event-watch-error :cause cause)))))
+
+(defun take-watch-failure ()
+  (bordeaux-threads:with-lock-held (*watch-lock*)
+    (shiftf *watch-failure* nil)))
+
+(defun signal-watch-failure ()
+  "Signal what a watch failed with since the last time. Called outside SDL."
+  (let ((failure (take-watch-failure)))
+    (when failure
+      (restart-case (error failure)
+        (continue ()
+          :report "Go on and take the next event.")))))
+
+(defun call-watch (function event)
+  "Call FUNCTION with the pointer EVENT. Nothing leaves: the frames below are C, and SDL holds
+a lock. A serious condition is kept, and so is the fact of a non-local exit, which ends here."
+  (block watch
+    (let ((cause nil) (returned nil))
+      (unwind-protect
+           (let ((*in-watch* t))
+             (handler-case (with-sdl3-float-traps (funcall function event))
+               (serious-condition (condition) (setf cause condition)))
+             (setf returned t))
+        (when (or cause (not returned))
+          (keep-watch-failure cause))
+        ;; takes the place of an exit that is under way
+        (return-from watch nil)))))
+
+(cffi:defcallback event-watch :uint8 ((token :pointer) (event :pointer))
+  (let ((function (bordeaux-threads:with-lock-held (*watch-lock*)
+                    (gethash (cffi:pointer-address token) *watches*))))
+    (when function
+      (call-watch function event)))
+  ;; SDL ignores a watch's answer
+  1)
+
+(defun add-watch (function)
+  "Have SDL call FUNCTION with the pointer to each SDL_Event it queues. The new token."
+  (with-sdl3-float-traps
+    (unless (sdl3-open-p)
+      (call-error "SDL_AddEventWatch" "SDL is not open"))
+    (let ((token (bordeaux-threads:with-lock-held (*watch-lock*)
+                   (setf (gethash (incf *last-token*) *watches*) function)
+                   *last-token*)))
+      (unless (cl-stack-sdl3.ffi:sdl-add-event-watch (cffi:callback event-watch)
+                                                     (cffi:make-pointer token))
+        (let ((message (cl-stack-sdl3.ffi:sdl-get-error)))
+          (bordeaux-threads:with-lock-held (*watch-lock*)
+            (remhash token *watches*))
+          (call-error "SDL_AddEventWatch" message)))
+      token)))
+
+(defun remove-event-watch (token)
+  "Remove the event watch that ADD-EVENT-WATCH gave TOKEN for. T when it was there, else NIL:
+a second remove does nothing. Any thread may call it, and so may the watch itself. When
+it returns on another thread than the watch runs on, the watch has returned too."
+  (when (bordeaux-threads:with-lock-held (*watch-lock*)
+          (remhash token *watches*))
+    (with-sdl3-float-traps
+      (cl-stack-sdl3.ffi:sdl-remove-event-watch (cffi:callback event-watch)
+                                                (cffi:make-pointer token)))
+    t))
+
+(defun remove-every-watch ()
+  (mapc #'remove-event-watch
+        (bordeaux-threads:with-lock-held (*watch-lock*)
+          (loop for token being the hash-keys of *watches* collect token))))
 
 (defun open-sdl3 (&key (subsystems '(:video :events)))
   "SDL_Init of SUBSYSTEMS, on the thread that is to own SDL. T when it opened SDL,
@@ -83,11 +186,20 @@ cannot initialise, and SDL is closed then."
                  (call-error "SDL_Init" message)))))))
 
 (defun close-sdl3 ()
-  "SDL_Quit. T when it closed SDL, NIL when SDL was not open."
-  (with-sdl3-float-traps
-    (when (sdl3-open-p)
-      (cl-stack-sdl3.ffi:sdl-quit)
-      t)))
+  "SDL_Quit. T when it closed SDL, NIL when SDL was not open. The event watches that are
+left are removed first. An error in one that no POLL-EVENT or WAIT-EVENT has signalled is
+a warning, after SDL is closed. An event watch cannot call it: SDL3-CALL-ERROR."
+  (when *in-watch*
+    (call-error "SDL_Quit" "called from an event watch, while SDL goes through its watches"))
+  (let ((closed (with-sdl3-float-traps
+                  (remove-every-watch)
+                  (when (sdl3-open-p)
+                    (cl-stack-sdl3.ffi:sdl-quit)
+                    t)))
+        (failure (take-watch-failure)))
+    (when failure
+      (warn "SDL was closed before this was signalled: ~A" failure))
+    closed))
 
 (defun sdl3-main-thread-p ()
   "T on the thread SDL takes for its main thread: while SDL is open, the one
