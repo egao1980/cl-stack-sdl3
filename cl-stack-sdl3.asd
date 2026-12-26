@@ -1,5 +1,5 @@
 (defsystem "cl-stack-sdl3"
-  :version "3.4.22.1"
+  :version "3.4.22.2"
   :description "CFFI binding and native overlays for SDL3: windows, input, text input, clipboard"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -17,7 +17,8 @@
                (:file "bindings")
                (:file "session")
                (:file "events")
-               (:file "window"))
+               (:file "window")
+               (:file "text-input"))
   :in-order-to
   ((test-op (test-op "cl-stack-sdl3/tests")))
   ;; Overlays: lib/<os>-<arch>/ per platform, from the :native-library component.
@@ -54,6 +55,7 @@
                (:file "bindings-test")
                (:file "events-test")
                (:file "window-host-test")
+               (:file "text-input-test")
                (:file "gl-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)

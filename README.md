@@ -13,8 +13,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-sdl3` (and `cl-stack-sdl3/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.1` |
-| Version | `3.4.22.1`: SDL 3.4.22 plus the package revision. Revision 1 adds the [layer for a window host](#for-a-window-host); the native library is that of revision 0 |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.2` |
+| Version | `3.4.22.2`: SDL 3.4.22 plus the package revision. Revision 1 adds the [layer for a window host](#for-a-window-host), revision 2 [text input with an input method](#text-input-with-an-input-method); the native library is that of revision 0 |
 | Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) |
 
 ## Licence and source
@@ -103,11 +103,12 @@ platform, the overlay and the files tried. Its restarts are `use-value` (a libra
 | `(add-event-watch function)`, `(remove-event-watch token)` | calls `function` with each event as SDL queues it: see [For a window host](#for-a-window-host) |
 | `(system-theme)`, `(window-display-scale window)`, `(window-pixel-density window)`, `(window-size-in-pixels window)` | what SDL knows of the system and a window |
 | `(clipboard-text)`, `(setf clipboard-text)` | the clipboard's text |
+| `(start-text-input window &key type multiline)`, `(stop-text-input window)`, `(text-input-active-p window)`, `(clear-composition window)`, `(set-text-input-area window x y width height &key cursor)`, `(text-input-area window)` | see [Text input with an input method](#text-input-with-an-input-method) |
 | `(check-sdl3-call value function)` | `value`, or `sdl3-call-error` when a raw call gave NIL or a null pointer |
 
 An event is a fresh plist that starts with `:type`: `:quit`, `:user`, `:window` (with `:event`, such as
 `:resized`), `:key-down`, `:key-up`, `:mouse-motion`, `:mouse-button-down`, `:mouse-button-up`,
-`:mouse-wheel`, `:text-input`, `:system-theme-changed`. Any other is `(:type :unknown :code <the SDL event type>)`. Octets of a
+`:mouse-wheel`, `:text-input`, `:text-editing`, `:text-editing-candidates`, `:system-theme-changed`. Any other is `(:type :unknown :code <the SDL event type>)`. Octets of a
 text that are not UTF-8 read as U+FFFD.
 
 - `:mod` is on key events and on the pointer's (motion, buttons, wheel). SDL's pointer events carry no
@@ -165,6 +166,52 @@ cannot read it. Line ends are the clipboard's own (CR LF on Windows). Setting NI
 (cl-stack-sdl3:check-sdl3-call (cl-stack-sdl3.ffi:sdl-show-window window) "SDL_ShowWindow")
 ```
 
+## Text input with an input method
+
+```lisp
+(cl-stack-sdl3.ffi:sdl-set-hint "SDL_IME_IMPLEMENTED_UI" "composition")   ; before the first start
+(cl-stack-sdl3:start-text-input window :type :text :multiline t)
+(cl-stack-sdl3:set-text-input-area window 20 40 300 24 :cursor 57)
+(cl-stack-sdl3:poll-event)
+;; => (:TYPE :TEXT-EDITING :WINDOW-ID 3 :TEXT "かな" :START 2 :LENGTH 0)
+(cl-stack-sdl3:stop-text-input window)
+```
+
+Each function is for SDL's thread only and signals `sdl3-call-error` when SDL refuses. All but
+`text-input-active-p` and `text-input-area` return T.
+
+- `start-text-input`: `:type` is `:text` (the default), `:name`, `:email`, `:username`, `:password`,
+  `:password-visible`, `:number`, `:number-password` or `:number-password-visible`; another is a
+  `type-error`. Called again while text input is on, it changes the type.
+- `stop-text-input` cancels a composition; `clear-composition` does only that. Stop before you destroy the
+  window: Windows asks that the input scope be removed first.
+- `text-input-area` returns five values: x, y, width, height, cursor.
+- **The type on Windows.** SDL 3.4.22 ignores it there, so `start-text-input` also calls `SetInputScope` of
+  `msctf.dll`: `IS_PASSWORD` for the four password types, `IS_NUMBER` for `:number`, else `IS_DEFAULT`. A
+  refusal is an `sdl3-call-error` with the function `"SetInputScope"` and the HRESULT as its message; SDL is
+  not called then. What an input method does with the scope is not tested.
+
+The events:
+
+- `(:type :text-editing :window-id N :text STRING :start N :length N)`: the composition so far. `:start` and
+  `:length` (the selected part; the cursor when the length is 0) count characters, code points; NIL when SDL does
+  not know. An empty text says that the composition is over.
+- `(:type :text-editing-candidates :window-id N :candidates (STRING…) :selected N :horizontal BOOLEAN)`:
+  `:selected` is an index or NIL. No candidates: the list is closed. On Windows SDL puts a number and a space
+  before each text (`"1 候補"`).
+
+What SDL 3.4.22 does on Windows (read in its source, `SDL_windowskeyboard.c` and `SDL_keyboard.c`):
+
+- A window gets text events only while text input is on for it **and** it has the keyboard focus. A hidden
+  window gets none.
+- The hint `SDL_IME_IMPLEMENTED_UI` is read once, at the first start or stop of text input after `open-sdl3`.
+  Without `composition` in it the input method draws its own composition, no `:text-editing` comes, and
+  the committed text comes as `:text-input` events of one character each. `candidates` in it does the same for the
+  list of candidates.
+- With `composition`, a commit is `:text-editing` with `""`, then `:text-input` with the text, then perhaps a
+  `:text-editing` with the next composition. A cancel is `:text-editing` with `""` (it can come twice) and no
+  `:text-input`.
+
 ## Threading
 
 - SDL belongs to one thread: the one that calls `open-sdl3`. Every other call (generated functions, GL
@@ -201,6 +248,9 @@ is no `int`, and a constant that does not fit its C type.
 
 ## Known limits
 
+- SDL 3.4.22 on Windows keeps the input method's state for one window: the first that starts or stops text
+  input. In a second window `clear-composition` and `stop-text-input` act on the first one's input method, so
+  stopping text input there turns the input method off in the first (read in its source, `IME_SetWindow`).
 - When a watch queues an event and then removes a watch in the same call, SDL 3.4.22 can leave out one of
   the watches behind it for that event and call another twice (read in its source, `SDL_eventwatch.c`).
 - Two different definitions of one type (under `#if`, or in two headers) are not reported: the first one

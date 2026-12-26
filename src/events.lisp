@@ -89,6 +89,36 @@ string conversion signals an error, and the event would be lost.)"
           :window-id (cffi:foreign-slot-value event struct :window-id)
           :text (utf-8-text (cffi:foreign-slot-value event struct :text)))))
 
+(defun set-number (number)
+  "NUMBER, or NIL for the -1 that SDL has for a number that is not set."
+  (and (not (minusp number)) number))
+
+(defun editing-event-plist (event)
+  "The input method's composition: its :TEXT, and in it the :START and the :LENGTH of the
+selected part, or the cursor when :LENGTH is 0; NIL for one SDL does not know. They count
+characters (code points): SDL 3.4.22 counts them so on Windows, from the UTF-16 offsets of
+the input method (IME_SendEditingText in SDL_windowskeyboard.c). An empty :TEXT says that
+the composition is over."
+  (let ((struct '(:struct cl-stack-sdl3.ffi:sdl-text-editing-event)))
+    (list :type :text-editing
+          :window-id (cffi:foreign-slot-value event struct :window-id)
+          :text (utf-8-text (cffi:foreign-slot-value event struct :text))
+          :start (set-number (cffi:foreign-slot-value event struct :start))
+          :length (set-number (cffi:foreign-slot-value event struct :length)))))
+
+(defun candidates-event-plist (event)
+  "The input method's list of candidates: their texts, the index of the selected one or NIL,
+and whether the list is horizontal. No :CANDIDATES says that the list is closed. SDL 3.4.22
+puts the candidate's number and a space before each text on Windows."
+  (let* ((struct '(:struct cl-stack-sdl3.ffi:sdl-text-editing-candidates-event))
+         (texts (cffi:foreign-slot-value event struct :candidates)))
+    (list :type :text-editing-candidates
+          :window-id (cffi:foreign-slot-value event struct :window-id)
+          :candidates (loop for index below (cffi:foreign-slot-value event struct :num-candidates)
+                            collect (utf-8-text (cffi:mem-aref texts :pointer index)))
+          :selected (set-number (cffi:foreign-slot-value event struct :selected-candidate))
+          :horizontal (cffi:foreign-slot-value event struct :horizontal))))
+
 (defun system-theme ()
   "The system's theme, :LIGHT or :DARK. NIL when SDL does not know it."
   (let ((theme (cl-stack-sdl3.ffi:sdl-get-system-theme)))
@@ -120,6 +150,10 @@ string conversion signals an error, and the event would be lost.)"
                                 :window-id :x :y :direction :mouse-x :mouse-y))
           ((= type cl-stack-sdl3.ffi:+sdl-event-text-input+)
            (text-event-plist event))
+          ((= type cl-stack-sdl3.ffi:+sdl-event-text-editing+)
+           (editing-event-plist event))
+          ((= type cl-stack-sdl3.ffi:+sdl-event-text-editing-candidates+)
+           (candidates-event-plist event))
           ((= type cl-stack-sdl3.ffi:+sdl-event-system-theme-changed+)
            ;; the C event does not say which theme it is now
            (list :type :system-theme-changed :theme (system-theme)))

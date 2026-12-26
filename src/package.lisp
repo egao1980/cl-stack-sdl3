@@ -41,4 +41,11 @@
    #:window-display-scale
    #:window-pixel-density
    #:window-size-in-pixels
-   #:clipboard-text))
+   #:clipboard-text
+   ;; text input with an input method
+   #:start-text-input
+   #:stop-text-input
+   #:text-input-active-p
+   #:clear-composition
+   #:set-text-input-area
+   #:text-input-area))
