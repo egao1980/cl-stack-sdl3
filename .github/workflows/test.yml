@@ -15,10 +15,6 @@ env:
 
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        patched: [true, false]   # TEMPORARY: the red run
     runs-on: windows-latest
     permissions:
       contents: read
@@ -26,16 +22,24 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: TEMPORARY, the plain release
-        if: ${{ !matrix.patched }}
-        shell: pwsh
-        run: |
-          $f = "scripts/build-sdl3.ps1"
-          (Get-Content -Raw $f).Replace('*.patch |', '*.none |').Replace("'CloseHandle(s_HotplugEvent)'", "'s_HotplugEvent'") | Set-Content $f
-
       - name: Build SDL3 shared library
         shell: pwsh
         run: ./scripts/build-sdl3.ps1
+
+      # The runner has no driver with an OpenGL ES profile. SDL then looks for
+      # ANGLE on PATH: the copy inside the runner's own Edge, on Direct3D's
+      # software renderer.
+      - name: ANGLE from the runner's Edge
+        shell: pwsh
+        run: |
+          $egl = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\Edge*" -Recurse -Filter libEGL.dll -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName "libGLESv2.dll") } | Select-Object -First 1
+          if (-not $egl) { throw "no libEGL.dll with libGLESv2.dll under Microsoft\Edge*" }
+          $dir = Join-Path $env:RUNNER_TEMP "angle"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item (Join-Path $egl.DirectoryName "libEGL.dll"), (Join-Path $egl.DirectoryName "libGLESv2.dll") $dir
+          Write-Host "ANGLE from $($egl.DirectoryName)"
+          $dir >> $env:GITHUB_PATH
 
       - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
         with:
