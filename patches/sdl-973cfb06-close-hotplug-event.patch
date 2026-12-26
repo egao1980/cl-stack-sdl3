@@ -1,0 +1,26 @@
+From 973cfb06a67846e223a1daeb23a07ae4f988318e Mon Sep 17 00:00:00 2001
+From: Frank Praznik <frank.praznik@gmail.com>
+Date: Mon, 21 Dec 2026 11:02:24 -0500
+Subject: [PATCH] win32: Close the hotplug event handle on shutdown
+
+Fixes #17019
+---
+ src/core/windows/SDL_hid.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/core/windows/SDL_hid.c b/src/core/windows/SDL_hid.c
+index 1f629d58d2174..5f6eb765fde47 100644
+--- a/src/core/windows/SDL_hid.c
++++ b/src/core/windows/SDL_hid.c
+@@ -272,6 +272,11 @@ void WIN_QuitDeviceNotification(void)
+         FreeLibrary(cfgmgr32_lib_handle);
+         cfgmgr32_lib_handle = NULL;
+     }
++
++    if (s_HotplugEvent) {
++        CloseHandle(s_HotplugEvent);
++        s_HotplugEvent = NULL;
++    }
+ }
+ 
+ #else

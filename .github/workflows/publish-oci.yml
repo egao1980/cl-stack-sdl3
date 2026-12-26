@@ -86,6 +86,7 @@ jobs:
         vendor
         LICENSE
         LICENSES
+        patches
         README.md
         NOTICE
     secrets: inherit

@@ -1,0 +1,53 @@
+# Windows only: the one platform with an overlay today. Builds SDL3.dll as the
+# publish does and runs the suite on it.
+name: Test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: cl-stack-sdl3-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        patched: [true, false]   # TEMPORARY: the red run
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: TEMPORARY, the plain release
+        if: ${{ !matrix.patched }}
+        shell: pwsh
+        run: |
+          $f = "scripts/build-sdl3.ps1"
+          (Get-Content -Raw $f).Replace('*.patch |', '*.none |').Replace("'CloseHandle(s_HotplugEvent)'", "'s_HotplugEvent'") | Set-Content $f
+
+      - name: Build SDL3 shared library
+        shell: pwsh
+        run: ./scripts/build-sdl3.ps1
+
+      - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
+        with:
+          sbcl-version: "2.6.7"
+          roswell-version: "26.02.116"
+
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: install
+          system: cl-stack-sdl3
+
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: test
+          system: cl-stack-sdl3

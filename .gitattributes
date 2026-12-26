@@ -4,4 +4,5 @@
 *.ros text eol=lf
 *.sh text eol=lf
 vendor/** -text
+patches/** -text
 LICENSES/** -text

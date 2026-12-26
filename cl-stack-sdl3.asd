@@ -1,5 +1,5 @@
 (defsystem "cl-stack-sdl3"
-  :version "3.4.22.2"
+  :version "3.4.22.3"
   :description "CFFI binding and native overlays for SDL3: windows, input, text input, clipboard"
   :author "Nikolai Matiushev"
   :license "MIT"

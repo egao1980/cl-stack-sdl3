@@ -6,7 +6,8 @@
 # One source archive is fetched, the release archive of the official upstream
 # repository, and it is checked against a pinned size and SHA-256 before it is
 # unpacked. Nothing else is downloaded and no prebuilt binary is taken. To move
-# to another release change the version, the size and the hash together.
+# to another release change the version, the size and the hash together, and
+# drop from patches/ what that release already has.
 $ErrorActionPreference = "Stop"
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -46,6 +47,20 @@ $tar = Join-Path $env:SystemRoot "System32\tar.exe"
 if (-not (Test-Path $tar)) { $tar = "tar" }
 & $tar -xzf $SdlTgz -C $Src --strip-components=1
 if ($LASTEXITCODE -ne 0) { throw "tar failed: $SdlTgz" }
+
+# patches/*.patch: upstream commits that no release has yet. The ceiling keeps
+# git from taking the source tree for a part of this checkout: it would then
+# skip every file and still report success.
+$env:GIT_CEILING_DIRECTORIES = $Build
+foreach ($patch in @(Get-ChildItem (Join-Path $Root "patches") -Filter *.patch | Sort-Object Name)) {
+  Write-Host "==> patch $($patch.Name)"
+  git -C $Src apply --verbose $patch.FullName
+  if ($LASTEXITCODE -ne 0) { throw "patch failed: $($patch.Name)" }
+}
+Remove-Item Env:GIT_CEILING_DIRECTORIES
+if (-not (Select-String -Quiet -SimpleMatch 'CloseHandle(s_HotplugEvent)' (Join-Path $Src "src\core\windows\SDL_hid.c"))) {
+  throw "the source has no CloseHandle(s_HotplugEvent): the patch did not reach it"
+}
 
 # MSVC x64 environment. Without it cmake may pick another compiler on PATH
 # (a MinGW gcc), whose DLL needs libgcc DLLs at run time.
