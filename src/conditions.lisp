@@ -53,3 +53,17 @@
              (format stream "~A failed: ~A"
                      (sdl3-call-error-function condition)
                      (sdl3-call-error-message condition)))))
+
+(define-condition sdl3-event-watch-error (sdl3-error)
+  ((cause :initarg :cause :reader sdl3-event-watch-error-cause
+          :documentation "The condition the watch signalled, or NIL when it tried to leave by a non-local exit.")
+   (others :initform 0 :accessor event-watch-error-others :reader sdl3-event-watch-error-others
+           :documentation "How many calls of a watch failed after this one, before it was signalled."))
+  (:documentation "The function of an event watch failed. It is not signalled there, inside SDL's
+call, but by the next POLL-EVENT or WAIT-EVENT, before that takes an event. Restart: CONTINUE
+(go on and take the event).")
+  (:report (lambda (condition stream)
+             (format stream "An event watch ~:[tried to leave SDL's call by a non-local exit~;failed: ~:*~A~]~
+                             ~[~:;~:* (and ~D more time~:P after that)~]"
+                     (sdl3-event-watch-error-cause condition)
+                     (sdl3-event-watch-error-others condition)))))

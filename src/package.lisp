@@ -1,6 +1,6 @@
 (defpackage #:cl-stack-sdl3
   (:use #:cl)
-  (:documentation "SDL3 binding for cl-stack UI backends: library loading, conditions, the session and events as Lisp values. The generated functions are in CL-STACK-SDL3.FFI. Apps do not call it.")
+  (:documentation "SDL3 binding for cl-stack UI backends: library loading, conditions, the session and events as Lisp values, and what a window host needs. The generated functions are in CL-STACK-SDL3.FFI. Apps do not call it.")
   (:export
    ;; the native library
    #:sdl3-platform
@@ -19,6 +19,9 @@
    #:sdl3-call-error
    #:sdl3-call-error-function
    #:sdl3-call-error-message
+   #:sdl3-event-watch-error
+   #:sdl3-event-watch-error-cause
+   #:sdl3-event-watch-error-others
    #:retry
    ;; session
    #:open-sdl3
@@ -26,7 +29,16 @@
    #:call-with-sdl3-float-traps
    #:with-sdl3-float-traps
    #:sdl3-main-thread-p
+   #:check-sdl3-call
    ;; events
    #:poll-event
    #:wait-event
-   #:push-user-event))
+   #:push-user-event
+   #:add-event-watch
+   #:remove-event-watch
+   ;; the system, a window, the clipboard
+   #:system-theme
+   #:window-display-scale
+   #:window-pixel-density
+   #:window-size-in-pixels
+   #:clipboard-text))

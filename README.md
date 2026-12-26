@@ -13,8 +13,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-sdl3` (and `cl-stack-sdl3/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.0` |
-| Version | `3.4.22.0`: SDL 3.4.22 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.1` |
+| Version | `3.4.22.1`: SDL 3.4.22 plus the package revision. Revision 1 adds the [layer for a window host](#for-a-window-host); the native library is that of revision 0 |
 | Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) |
 
 ## Licence and source
@@ -100,11 +100,23 @@ platform, the overlay and the files tried. Its restarts are `use-value` (a libra
 | `(poll-event)` | the next event, or NIL |
 | `(wait-event &optional timeout-ms)` | the next event, waiting for one; NIL after the timeout |
 | `(push-user-event &key code)` | queues a user event; wakes a `wait-event` from another thread |
+| `(add-event-watch function)`, `(remove-event-watch token)` | calls `function` with each event as SDL queues it: see [For a window host](#for-a-window-host) |
+| `(system-theme)`, `(window-display-scale window)`, `(window-pixel-density window)`, `(window-size-in-pixels window)` | what SDL knows of the system and a window |
+| `(clipboard-text)`, `(setf clipboard-text)` | the clipboard's text |
+| `(check-sdl3-call value function)` | `value`, or `sdl3-call-error` when a raw call gave NIL or a null pointer |
 
 An event is a fresh plist that starts with `:type`: `:quit`, `:user`, `:window` (with `:event`, such as
 `:resized`), `:key-down`, `:key-up`, `:mouse-motion`, `:mouse-button-down`, `:mouse-button-up`,
-`:mouse-wheel`, `:text-input`. Any other is `(:type :unknown :code <the SDL event type>)`. Octets of a
+`:mouse-wheel`, `:text-input`, `:system-theme-changed`. Any other is `(:type :unknown :code <the SDL event type>)`. Octets of a
 text that are not UTF-8 read as U+FFFD.
+
+- `:mod` is on key events and on the pointer's (motion, buttons, wheel). SDL's pointer events carry no
+  modifiers: there it is `SDL_GetModState` at the moment the plist is made.
+- `:character` on key events is the graphic character the keyboard layout gives for the key with the
+  modifiers of the event, else NIL: Shift with 1 is `#\!` on a US layout, Enter and F1 are NIL. Ctrl
+  changes nothing. A dead key gives its accent. NIL too for a key that gives several characters, and in an
+  event watch on another thread than SDL's.
+- `(:type :system-theme-changed :theme :light)`, or `:dark`, or NIL when SDL does not know.
 
 - `poll-event` and `(wait-event 0)` return NIL only when the queue is empty.
 - A `timeout-ms` that is negative or not an integer is a `type-error`. So is an empty `subsystems` list,
@@ -121,12 +133,45 @@ text that are not UTF-8 read as U+FFFD.
 (cl-stack-sdl3:close-sdl3)
 ```
 
+## For a window host
+
+**Event watches.** `(add-event-watch function)` has `function` called with each event, the plist `poll-event`
+would give, when SDL queues it. This is the way to draw while Windows holds the thread in its own loop, as
+when a person drags the edge of the window. It returns a token for `remove-event-watch`, which is T when the
+watch was there and NIL (nothing done) when not. `close-sdl3` removes what is left. A token is never used
+again. `add-event-watch` while SDL is closed is an `sdl3-call-error`.
+
+- The function runs on the thread that queues the event, inside SDL's call, with the float traps masked.
+  SDL holds a lock then: do not wait there for a thread that queues events or removes watches.
+- It may queue events (it is called again, inside itself), add watches and remove them, itself too. It cannot
+  close SDL: `close-sdl3` signals an `sdl3-call-error` there.
+- **No error crosses C.** A serious condition, or a non-local exit (`throw`, `return-from`, the end of the
+  thread), ends that call of the function; SDL goes on and the watch stays. The failure is kept, and the next
+  `poll-event` or `wait-event` signals it as `sdl3-event-watch-error`, before it takes an event, so none is
+  lost. `sdl3-event-watch-error-cause` is the condition, or NIL for an exit. Of several failures the first is
+  kept and `sdl3-event-watch-error-others` counts the rest. Restart `continue`: take the event. What nobody
+  has read when SDL closes is a `warning` of `close-sdl3`.
+
+**The window.** `window-display-scale` and `window-pixel-density` are rationals, to 1/96 (`5/4`, `2`);
+`sdl3-call-error` when SDL says 0, as for no window. `window-size-in-pixels` returns width and height.
+`system-theme` is `:light`, `:dark` or NIL.
+
+**The clipboard.** `clipboard-text` is a string, or NIL when there is no text, when it is empty, and when SDL
+cannot read it. Line ends are the clipboard's own (CR LF on Windows). Setting NIL or `""` empties it.
+
+**Raw calls.** Around a function of `cl-stack-sdl3.ffi`:
+
+```lisp
+(cl-stack-sdl3:check-sdl3-call (cl-stack-sdl3.ffi:sdl-show-window window) "SDL_ShowWindow")
+```
+
 ## Threading
 
 - SDL belongs to one thread: the one that calls `open-sdl3`. Every other call (generated functions, GL
   calls, `poll-event`, `wait-event`, `close-sdl3`) comes from that thread. The binding does not check
   this.
-- `push-user-event` and `sdl3-main-thread-p` are the calls other threads may make.
+- `push-user-event`, `sdl3-main-thread-p`, `add-event-watch` and `remove-event-watch` are the calls other
+  threads may make.
 - Mask float traps around each call into SDL or GL (`with-sdl3-float-traps`). The functions of
   `cl-stack-sdl3` mask their own. The generated functions are raw calls: they mask nothing and check no
   error.
@@ -156,6 +201,8 @@ is no `int`, and a constant that does not fit its C type.
 
 ## Known limits
 
+- When a watch queues an event and then removes a watch in the same call, SDL 3.4.22 can leave out one of
+  the watches behind it for that event and call another twice (read in its source, `SDL_eventwatch.c`).
 - Two different definitions of one type (under `#if`, or in two headers) are not reported: the first one
   counts, in file-name order.
 - A macro that names a constant defined further down gets no constant, and `#undef` is ignored. Neither
@@ -177,4 +224,5 @@ cl-repo.cmd test   # Windows
 ```
 
 The GUI test opens SDL and creates a hidden window with an OpenGL ES 3.0 context, so it needs a desktop
-session and a driver with an ES profile. It is never skipped.
+session and a driver with an ES profile. It is never skipped. The clipboard test puts the text back that it
+found, as plain text; it is skipped when the clipboard holds something else than text.
