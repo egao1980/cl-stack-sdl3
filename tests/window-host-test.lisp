@@ -180,6 +180,27 @@
           "SDL holds its own lock there: it is an error, not a crash"))
     (ok (sdl3:poll-event) "SDL is still open")))
 
+#+windows
+(defun process-handle-count ()
+  "The kernel handles this process holds (GetProcessHandleCount)."
+  (cffi:with-foreign-object (count :uint32)
+    (let ((process (cffi:foreign-funcall "GetCurrentProcess" :pointer)))
+      (when (zerop (cffi:foreign-funcall "GetProcessHandleCount" :pointer process :pointer count :int))
+        (error "GetProcessHandleCount failed")))
+    (cffi:mem-ref count :uint32)))
+
+(deftest open-and-close-leave-no-process-handle
+  ;; SDL 3.4.22 forgot one event handle for each start of the video subsystem
+  ;; (#5; patches/). A few handles of slack: Windows keeps some of its own.
+  #+windows
+  (flet ((cycles (n) (loop repeat n do (with-sdl3 (:video :events)))))
+    (cycles 5)
+    (let ((before (process-handle-count)))
+      (cycles 30)
+      (let ((more (- (process-handle-count) before)))
+        (ok (< more 10) (format nil "~D more handles after 30 sessions" more)))))
+  #-windows (skip "process handles are Windows'"))
+
 (defun dig (depth)
   (declare (notinline dig))
   (1+ (dig (1+ depth))))

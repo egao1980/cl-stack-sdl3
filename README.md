@@ -13,8 +13,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-sdl3` (and `cl-stack-sdl3/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.2` |
-| Version | `3.4.22.2`: SDL 3.4.22 plus the package revision. Revision 1 adds the [layer for a window host](#for-a-window-host), revision 2 [text input with an input method](#text-input-with-an-input-method); the native library is that of revision 0 |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.3` |
+| Version | `3.4.22.3`: SDL 3.4.22 plus the package revision. Revision 1 adds the [layer for a window host](#for-a-window-host), revision 2 [text input with an input method](#text-input-with-an-input-method); revision 3 rebuilds the native library with [one upstream fix](#patches) |
 | Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) |
 
 ## Licence and source
@@ -34,6 +34,15 @@ yuv2rgb (both BSD 3-clause) compiled in: see [NOTICE](NOTICE) and [LICENSES/](LI
 The build script checks the archive against the size and the hash before unpacking it and stops on a
 mismatch. No prebuilt binary is taken, nothing else is downloaded, and nothing is installed outside
 the checkout.
+
+### Patches
+
+`patches/` holds SDL commits that no release has yet. The build script applies them to the unpacked
+archive.
+
+| Patch | What it does | Drop it when |
+|-------|--------------|--------------|
+| `sdl-973cfb06-close-hotplug-event.patch` | `SDL_Quit` closes the hotplug event. Without it every `open-sdl3` / `close-sdl3` with `:video` leaves one process handle on Windows ([libsdl-org/SDL#17019](https://github.com/libsdl-org/SDL/issues/17019)) | the pin moves past 3.4.22 |
 
 ## What is built
 

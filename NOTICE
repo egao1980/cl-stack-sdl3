@@ -10,6 +10,10 @@ SDL
             SHA-256 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
   Licence:  zlib (LICENSES/SDL-zlib.txt, the LICENSE.txt of that archive)
             Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+  Altered:  the source is not the plain release. The patches in patches/ are
+            applied before the build:
+            sdl-973cfb06-close-hotplug-event.patch, SDL's own commit 973cfb06
+            (branch release-3.4.x): SDL_Quit closes the hotplug event handle.
 
 HIDAPI (compiled into the library, from src/hidapi of the same archive)
   Licence:  HIDAPI is offered under three licences; it is used here under the
