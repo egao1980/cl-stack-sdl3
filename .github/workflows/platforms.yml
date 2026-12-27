@@ -1,0 +1,73 @@
+# The suite on macOS and Linux, by hand only: gh workflow run platforms.yml.
+# macOS runs on the owner's Mac first (nothing is installed there and no window
+# is shown), Linux on hosted runners under a virtual display with Mesa's
+# software driver.
+name: platforms
+
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: ASDF system to test
+        required: false
+        default: "cl-stack-sdl3/tests"
+      legs:
+        description: "Which legs, a JSON array of: linux-amd64-x11, linux-amd64-wayland, linux-arm64-x11, linux-arm64-wayland, darwin-arm64, darwin-arm64-hosted"
+        required: false
+        default: '["linux-amd64-x11","linux-amd64-wayland","linux-arm64-x11","linux-arm64-wayland","darwin-arm64"]'
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      map: ${{ steps.mac.outputs.map }}
+    steps:
+      - id: mac
+        uses: egao1980/cl-repository/.github/actions/macos-runner@main
+        with:
+          mode: ${{ vars.SELF_HOSTED_MACOS }}
+
+  test:
+    needs: route
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(inputs.legs) }}
+    runs-on: ${{ startsWith(matrix.leg, 'linux-arm64') && 'ubuntu-24.04-arm' || startsWith(matrix.leg, 'linux') && 'ubuntu-24.04' || endsWith(matrix.leg, 'hosted') && 'macos-latest' || fromJSON(needs.route.outputs.map)['macos-latest'] || 'macos-latest' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      # 1 where nobody looks at the screen: cases that show something run there.
+      - run: echo "CL_STACK_UI_MAY_SHOW=${{ runner.environment == 'github-hosted' && '1' || '0' }}" >> "$GITHUB_ENV"
+      - name: Install build deps (Linux, hosted only)
+        if: startsWith(matrix.leg, 'linux')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential git cmake ninja-build pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dev \
+            libgbm-dev libdrm-dev libdbus-1-dev libibus-1.0-dev libudev-dev libasound2-dev libpulse-dev
+      - name: Build the library
+        run: ./scripts/build-sdl3.sh
+      - uses: ./.github/actions/virtual-display
+        if: startsWith(matrix.leg, 'linux')
+        with:
+          server: ${{ endsWith(matrix.leg, 'wayland') && 'wayland' || 'x11' }}
+      - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: install
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: test
+          system: ${{ inputs.system }}
