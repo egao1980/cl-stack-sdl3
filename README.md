@@ -50,8 +50,8 @@ archive.
 | Overlay | File | State |
 |---------|------|-------|
 | `windows-amd64` | `SDL3.dll` | `scripts/build-sdl3.ps1` (MSVC, static C runtime) |
-| `linux-amd64` | `libSDL3.so`, 4014256 bytes | `scripts/build-sdl3.sh`; needs `libc` and `libm` only, glibc 2.38 or newer |
-| `linux-arm64` | `libSDL3.so`, 3718952 bytes | the same |
+| `linux-amd64` | `libSDL3.so`, about 4.0 MB | `scripts/build-sdl3.sh`; needs `libc` and `libm` only, glibc 2.35 or newer |
+| `linux-arm64` | `libSDL3.so`, about 3.7 MB | the same |
 | `darwin-arm64` | `libSDL3.dylib`, 2923920 bytes | `scripts/build-sdl3.sh`; needs system libraries only, macOS 12.0 or newer |
 
 Build options: one shared library, Release, SDL's defaults for the subsystems (OpenGL, OpenGL ES,
@@ -59,7 +59,7 @@ Vulkan, HIDAPI on), no static library, no test library, no tests, no examples. O
 is static, so `SDL3.dll` imports system DLLs only (`KERNEL32 USER32 GDI32 WINMM IMM32 ole32 OLEAUT32
 VERSION ADVAPI32 SETUPAPI SHELL32`). On Linux SDL opens the libraries of X11, Wayland, EGL, D-Bus and sound when it
 runs, so the overlay loads without them. The sizes are of the builds of 2026-12-27 (Ubuntu 24.04, a hosted macOS runner).
-glibc 2.38 comes from building on Ubuntu 24.04: Debian 12 and Ubuntu 22.04 are too old.
+The published Linux overlays are built on Ubuntu 22.04, hence glibc 2.35 (Ubuntu 22.04, Debian 12 and newer). A build on a newer system asks for that system's glibc.
 
 Built on 2026-12-25 with MSVC 19.52 (Visual Studio 2026 Build Tools), CMake and Ninja: `SDL3.dll`,
 3012096 bytes, in about 30 seconds.
