@@ -251,8 +251,14 @@
                                 (push (multiple-value-list (sdl3:window-size-in-pixels window))
                                       sizes))))
       (ok (ffi:sdl-set-window-size window 500 260))
+      (when (equal "x11" (video-driver))
+        ;; the X server answers later: SDL_SyncWindow waits for it
+        (ok (null sizes) "X11: SDL_SetWindowSize only asks")
+        (ok (ffi:sdl-sync-window window)))
       (ok (equal (multiple-value-list (sdl3:window-size-in-pixels window)) (first sizes))
-          "before SDL_SetWindowSize returned, with no poll"))))
+          "before the call returned, with no poll")
+      (let ((density (sdl3:window-pixel-density window)))
+        (ok (equal (list (* 500 density) (* 260 density)) (first sizes)) "the new size")))))
 
 ;;; ---- keys of the event plists ----
 
@@ -386,25 +392,35 @@ than text cannot be put back, so it is left alone."
                    0
                    (prog1 (cffi:mem-ref count :size) (ffi:sdl-free pointer)))))))
     (let* ((had (ffi:sdl-has-clipboard-text)) (old (raw-text)))
-      (if (and (not had) (plusp (kinds)))
-          (skip "the clipboard holds something that is not text")
-          (unwind-protect (funcall function)
-            (ffi:sdl-set-clipboard-text old))))))
+      (cond ((and (uiop:os-macosx-p) (not (may-show-p)))
+             (skip "a person's Mac: its clipboard is left alone"))
+            ((and (not had) (plusp (kinds)))
+             (skip "the clipboard holds something that is not text"))
+            (t
+             (unwind-protect (funcall function)
+               (ffi:sdl-set-clipboard-text old)))))))
 
 (deftest the-clipboard-s-text
   (with-hidden-window (window)
     (call-with-clipboard
      (lambda ()
        (let ((text (format nil "héllo Привет 日本 ~C" (code-char #x1D11E))))
-         (ok (equal text (setf (sdl3:clipboard-text) text)) "SETF returns the text")
-         (ok (equal text (sdl3:clipboard-text)))
-         (ffi:sdl-set-clipboard-text "from outside")
-         (ok (equal "from outside" (sdl3:clipboard-text)))
-         (ok (null (setf (sdl3:clipboard-text) nil)))
-         (ok (null (sdl3:clipboard-text)) "NIL empties it, and no text is NIL")
-         (setf (sdl3:clipboard-text) "again")
-         (ok (equal "" (setf (sdl3:clipboard-text) "")))
-         (ok (null (sdl3:clipboard-text)) "so does the empty string")
+         (if (and (equal "wayland" (video-driver)) (not (ffi:sdl-has-keyboard)))
+             ;; a compositor without a seat, as weston's headless one, has no clipboard
+             (let ((seen (condition-of sdl3:sdl3-call-error (setf (sdl3:clipboard-text) text))))
+               (ok (equal "SDL_SetClipboardText" (and seen (sdl3:sdl3-call-error-function seen)))
+                   "Wayland gives the clipboard to a seat only: an error without one")
+               (ok (null (sdl3:clipboard-text)) "and no text"))
+             (progn
+               (ok (equal text (setf (sdl3:clipboard-text) text)) "SETF returns the text")
+               (ok (equal text (sdl3:clipboard-text)))
+               (ffi:sdl-set-clipboard-text "from outside")
+               (ok (equal "from outside" (sdl3:clipboard-text)))
+               (ok (null (setf (sdl3:clipboard-text) nil)))
+               (ok (null (sdl3:clipboard-text)) "NIL empties it, and no text is NIL")
+               (setf (sdl3:clipboard-text) "again")
+               (ok (equal "" (setf (sdl3:clipboard-text) "")))
+               (ok (null (sdl3:clipboard-text)) "so does the empty string")))
          (ok (signals (setf (sdl3:clipboard-text) 42) 'type-error)))))))
 
 (deftest the-clipboard-without-video

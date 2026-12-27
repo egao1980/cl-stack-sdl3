@@ -63,6 +63,8 @@ jobs:
         if: startsWith(matrix.leg, 'linux')
         with:
           server: ${{ endsWith(matrix.leg, 'wayland') && 'wayland' || 'x11' }}
+          # What SDL opens for a tray icon. One leg goes without it, for the error.
+          packages: ${{ matrix.leg != 'linux-arm64-wayland' && 'libgtk-3-0t64 libayatana-appindicator3-1' || '' }}
       - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
       - uses: egao1980/cl-repository/.github/actions/ci@main
         with:
