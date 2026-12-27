@@ -29,6 +29,9 @@
 
 #+windows
 (deftest the-handle-is-the-window-of-windows
+  (cffi:load-foreign-library
+   ;; SBCL has it open from the start, Miser does not
+   (merge-pathnames "System32/user32.dll" (uiop:getenv-absolute-directory "SystemRoot")))
   (with-hidden-window (window)
     (let ((hwnd (getf (sdl3:window-native-handle window) :window)))
       (ok (/= 0 (cffi:foreign-funcall "IsWindow" :pointer hwnd :int)) "user32 knows it"))))

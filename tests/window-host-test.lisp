@@ -152,7 +152,10 @@
       (ok after "SDL went on to the next watch"))
     (let ((seen (condition-of sdl3:sdl3-event-watch-error (sdl3:poll-event))))
       (ok seen "and it is not silent")
-      (ok (null (sdl3:sdl3-event-watch-error-cause seen)) "no condition caused it")
+      (ok (typep (sdl3:sdl3-event-watch-error-cause seen)
+                 ;; Miser refuses the exit where it starts, with a condition
+                 #+miser 'control-error #-miser 'null)
+          "the exit is all that caused it")
       (ok (plusp (length (princ-to-string seen)))))
     (ok (= 1 (length (drain-events))))))
 

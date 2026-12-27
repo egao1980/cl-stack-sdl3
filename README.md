@@ -165,7 +165,8 @@ again. `add-event-watch` while SDL is closed is an `sdl3-call-error`.
 - **No error crosses C.** A serious condition, or a non-local exit (`throw`, `return-from`, the end of the
   thread), ends that call of the function; SDL goes on and the watch stays. The failure is kept, and the next
   `poll-event` or `wait-event` signals it as `sdl3-event-watch-error`, before it takes an event, so none is
-  lost. `sdl3-event-watch-error-cause` is the condition, or NIL for an exit. Of several failures the first is
+  lost. `sdl3-event-watch-error-cause` is the condition; for an exit it is NIL, or on Miser the
+  `control-error` with which it refuses to unwind through C. Of several failures the first is
   kept and `sdl3-event-watch-error-others` counts the rest. Restart `continue`: take the event. What nobody
   has read when SDL closes is a `warning` of `close-sdl3`. The function of a tray's entry is treated the same, with
   `sdl3-tray-error`; both are `sdl3-callback-error` (`sdl3-callback-error-cause`, `sdl3-callback-error-others`).

@@ -58,7 +58,7 @@ call SetInputScope, and the message is its HRESULT then.")
 (define-condition sdl3-callback-error (sdl3-error)
   ((cause :initarg :cause
           :reader sdl3-callback-error-cause :reader sdl3-event-watch-error-cause
-          :documentation "The condition the function signalled, or NIL when it tried to leave by a non-local exit.")
+          :documentation "The condition the function signalled. When it tried to leave by a non-local exit: NIL, or a CONTROL-ERROR on a Lisp that refuses to unwind through C (Miser).")
    (others :initform 0 :accessor callback-error-others
            :reader sdl3-callback-error-others :reader sdl3-event-watch-error-others
            :documentation "How many calls of such functions failed after this one, before it was signalled."))
