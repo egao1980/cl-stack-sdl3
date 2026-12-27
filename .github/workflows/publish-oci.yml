@@ -1,5 +1,5 @@
 # Build the SDL3 shared library (overlay) + publish via cl-repository reusable workflow.
-# Only windows-amd64 is built today: the Linux and macOS overlays are not built yet.
+# Four overlays: linux-amd64, linux-arm64, darwin-arm64, windows-amd64.
 name: Publish OCI Package
 
 on:
@@ -17,9 +17,21 @@ on:
         default: "ghcr.io"
 
 jobs:
+  # macOS: self-hosted first, hosted when the Mac is away or for a fork's pull
+  # request. Rules: cl-repository .github/actions/macos-runner.
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      map: ${{ steps.mac.outputs.map }}
+    steps:
+      - id: mac
+        uses: egao1980/cl-repository/.github/actions/macos-runner@main
+        with:
+          mode: ${{ vars.SELF_HOSTED_MACOS }}
+
   # Package version = SDL version + package revision. Input, else the v* tag,
   # else the .asd :version; SDL's version is the first three parts. The source
-  # archive is pinned by SHA-256 in scripts/build-sdl3.ps1.
+  # archive is pinned by SHA-256 in scripts/build-sdl3.ps1 and .sh.
   resolve-version:
     runs-on: ubuntu-latest
     outputs:
@@ -43,20 +55,51 @@ jobs:
           echo "package version=$V"
 
   build:
-    needs: [resolve-version]
+    needs: [route, resolve-version]
     strategy:
       fail-fast: false
       matrix:
         include:
+          # The older image on purpose: the library then asks for no newer
+          # glibc than 2.35.
+          - os: linux
+            arch: amd64
+            runner: ubuntu-22.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-22.04-arm
+          - os: darwin
+            arch: arm64
+            runner: macos-latest
           - os: windows
             arch: amd64
             runner: windows-latest
 
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ fromJSON(needs.route.outputs.map)[matrix.runner] || matrix.runner }}
     steps:
       - uses: actions/checkout@v5
 
+      # Hosted runners only: development files from the distribution's own
+      # repository. SDL opens the libraries themselves at run time.
+      - name: Install build deps (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential git cmake ninja-build pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dev \
+            libgbm-dev libdrm-dev libdbus-1-dev libibus-1.0-dev libudev-dev libasound2-dev libpulse-dev
+
+      - name: Build SDL3 shared library (Unix)
+        if: matrix.os != 'windows'
+        shell: bash
+        run: |
+          ./scripts/build-sdl3.sh
+          mkdir -p native-bundle
+          cp -a "lib/${{ matrix.os }}-${{ matrix.arch }}/." native-bundle/
+
       - name: Build SDL3 shared library (Windows)
+        if: matrix.os == 'windows'
         shell: pwsh
         run: |
           .\scripts\build-sdl3.ps1

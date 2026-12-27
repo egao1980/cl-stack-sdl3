@@ -1,0 +1,29 @@
+name: Virtual display
+description: >-
+  A display for tests that open windows on a hosted Linux runner: an X server
+  (Xvfb with the openbox window manager) or a Wayland compositor (weston,
+  headless), both with Mesa's software OpenGL ES driver, and a D-Bus session.
+  Later steps see it through the environment. The packages come from the
+  distribution's own repository. Not for a self-hosted runner. On macOS and
+  Windows it does nothing.
+
+inputs:
+  server:
+    description: x11 or wayland
+    required: true
+  packages:
+    description: More distribution packages to install, space-separated
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Start the display
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        SERVER: ${{ inputs.server }}
+        PACKAGES: ${{ inputs.packages }}
+        RUNNER_KIND: ${{ runner.environment }}
+      run: bash "${GITHUB_ACTION_PATH}/start.sh"
