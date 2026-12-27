@@ -19,9 +19,13 @@
    #:sdl3-call-error
    #:sdl3-call-error-function
    #:sdl3-call-error-message
+   #:sdl3-callback-error
+   #:sdl3-callback-error-cause
+   #:sdl3-callback-error-others
    #:sdl3-event-watch-error
    #:sdl3-event-watch-error-cause
    #:sdl3-event-watch-error-others
+   #:sdl3-tray-error
    #:retry
    ;; session
    #:open-sdl3
@@ -41,6 +45,10 @@
    #:window-display-scale
    #:window-pixel-density
    #:window-size-in-pixels
+   #:window-native-handle
+   #:create-metal-view
+   #:metal-view-layer
+   #:destroy-metal-view
    #:clipboard-text
    ;; text input with an input method
    #:start-text-input
@@ -48,4 +56,20 @@
    #:text-input-active-p
    #:clear-composition
    #:set-text-input-area
-   #:text-input-area))
+   #:text-input-area
+   ;; the tray
+   #:tray
+   #:create-tray
+   #:destroy-tray
+   #:set-tray-icon
+   #:tray-tooltip
+   #:tray-entry
+   #:add-tray-entry
+   #:remove-tray-entry
+   #:tray-entries
+   #:tray-entry-kind
+   #:tray-entry-label
+   #:tray-entry-checked-p
+   #:tray-entry-enabled-p
+   #:tray-entry-function
+   #:click-tray-entry))
