@@ -49,6 +49,9 @@ jobs:
       - uses: actions/checkout@v5
       # 1 where nobody looks at the screen: cases that show something run there.
       - run: echo "CL_STACK_UI_MAY_SHOW=${{ runner.environment == 'github-hosted' && '1' || '0' }}" >> "$GITHUB_ENV"
+      # On a person's Mac: no Dock icon, and SDL does not come to the front.
+      - if: runner.environment != 'github-hosted'
+        run: echo "SDL_MAC_BACKGROUND_APP=1" >> "$GITHUB_ENV"
       - name: Install build deps (Linux, hosted only)
         if: startsWith(matrix.leg, 'linux')
         run: |

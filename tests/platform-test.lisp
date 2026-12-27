@@ -73,6 +73,30 @@
 
 ;;; ---- the thread ----
 
+(defun intersect-p (some others)
+  (and (intersection some others) t))
+
+(deftest what-a-hidden-window-gets
+  (with-hidden-window (window)
+    (ffi:sdl-set-window-size window 320 200)
+    (ffi:sdl-sync-window window)
+    (let ((events (loop for event = (sdl3:poll-event)
+                        while event
+                        when (eq :window (getf event :type))
+                          collect (getf event :event)))
+          (flags (ffi:sdl-get-window-flags window))
+          (density (sdl3:window-pixel-density window))
+          (scale (sdl3:window-display-scale window)))
+      (ok (logtest ffi:+sdl-window-hidden+ flags)
+          (format nil "~A: density ~A, scale ~A, events ~S" (video-driver) density scale events))
+      (ok (not (logtest ffi:+sdl-window-input-focus+ flags)) "no focus, so no text")
+      (ok (not (intersect-p events '(:shown :focus-gained :exposed)))
+          "it is not shown, and nothing asks to draw it")
+      (ok (member :resized events) "it is told its new size")
+      (ok (equal (list (* 320 density) (* 200 density))
+                 (multiple-value-list (sdl3:window-size-in-pixels window)))
+          "and its size in pixels is that times the density"))))
+
 (deftest video-on-another-thread
   ;; A thread of its own opens SDL, uses it and closes it.
   (let ((answer (bordeaux-threads:join-thread
