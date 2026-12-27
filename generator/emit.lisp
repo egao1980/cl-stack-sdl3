@@ -19,7 +19,11 @@ a whole header. A list is a header and the only functions taken from it."
         "SDL_error.h" "SDL_version.h" "SDL_log.h" "SDL_hints.h" "SDL_properties.h"
         "SDL_init.h" "SDL_timer.h" "SDL_rect.h" "SDL_video.h" "SDL_scancode.h"
         "SDL_keycode.h" "SDL_keyboard.h" "SDL_mouse.h" "SDL_events.h" "SDL_clipboard.h"
-        "SDL_dialog.h" "SDL_vulkan.h" "SDL_metal.h"))
+        "SDL_dialog.h" "SDL_vulkan.h" "SDL_metal.h"
+        ;; the icon of the tray
+        (list "SDL_pixels.h" "SDL_GetPixelFormatForMasks")
+        (list "SDL_surface.h" "SDL_CreateSurfaceFrom" "SDL_DestroySurface")
+        "SDL_tray.h"))
 
 ;;; --- names ---
 

@@ -84,59 +84,59 @@ SDL's message when VALUE is NIL or a null pointer. Any other value, 0 too, is re
 ;;; finds nothing.
 
 (defvar *watch-lock* (bordeaux-threads:make-lock "cl-stack-sdl3 event watches")
-  "Guards *WATCHES*, *LAST-TOKEN* and *WATCH-FAILURE*.")
+  "Guards *WATCHES*, *LAST-TOKEN* and *CALLBACK-FAILURE*.")
 
 (defvar *watches* (make-hash-table)
   "By token, the function of a pointer to an SDL_Event.")
 
 (defvar *last-token* 0)
 
-(defvar *watch-failure* nil
-  "The first SDL3-EVENT-WATCH-ERROR that is not signalled yet, or NIL.")
+(defvar *callback-failure* nil
+  "The first SDL3-CALLBACK-ERROR that is not signalled yet, or NIL.")
 
-(defvar *in-watch* nil
-  "True while this thread is in a watch.")
+(defvar *in-callback* nil
+  "True while SDL calls a Lisp function on this thread: an event watch or a tray's entry.")
 
-(defun keep-watch-failure (cause)
-  "Keep the failure for the next POLL-EVENT or WAIT-EVENT. Of several the first is kept and
-the others are counted."
+(defun keep-callback-failure (type cause)
+  "Keep the failure, a condition of TYPE, for the next POLL-EVENT or WAIT-EVENT. Of several
+the first is kept and the others are counted."
   (bordeaux-threads:with-lock-held (*watch-lock*)
-    (if *watch-failure*
-        (incf (event-watch-error-others *watch-failure*))
-        (setf *watch-failure* (make-condition 'sdl3-event-watch-error :cause cause)))))
+    (if *callback-failure*
+        (incf (callback-error-others *callback-failure*))
+        (setf *callback-failure* (make-condition type :cause cause)))))
 
-(defun take-watch-failure ()
+(defun take-callback-failure ()
   (bordeaux-threads:with-lock-held (*watch-lock*)
-    (shiftf *watch-failure* nil)))
+    (shiftf *callback-failure* nil)))
 
-(defun signal-watch-failure ()
-  "Signal what a watch failed with since the last time. Called outside SDL."
-  (let ((failure (take-watch-failure)))
+(defun signal-callback-failure ()
+  "Signal what a function called by SDL failed with since the last time. Called outside SDL."
+  (let ((failure (take-callback-failure)))
     (when failure
       (restart-case (error failure)
         (continue ()
           :report "Go on and take the next event.")))))
 
-(defun call-watch (function event)
-  "Call FUNCTION with the pointer EVENT. Nothing leaves: the frames below are C, and SDL holds
-a lock. A serious condition is kept, and so is the fact of a non-local exit, which ends here."
-  (block watch
+(defun call-from-c (type function argument)
+  "Call FUNCTION with ARGUMENT. Nothing leaves: the frames below are C. A serious condition is
+kept as a condition of TYPE, and so is the fact of a non-local exit, which ends here."
+  (block call
     (let ((cause nil) (returned nil))
       (unwind-protect
-           (let ((*in-watch* t))
-             (handler-case (with-sdl3-float-traps (funcall function event))
+           (let ((*in-callback* t))
+             (handler-case (with-sdl3-float-traps (funcall function argument))
                (serious-condition (condition) (setf cause condition)))
              (setf returned t))
         (when (or cause (not returned))
-          (keep-watch-failure cause))
+          (keep-callback-failure type cause))
         ;; takes the place of an exit that is under way
-        (return-from watch nil)))))
+        (return-from call nil)))))
 
 (cffi:defcallback event-watch :uint8 ((token :pointer) (event :pointer))
   (let ((function (bordeaux-threads:with-lock-held (*watch-lock*)
                     (gethash (cffi:pointer-address token) *watches*))))
     (when function
-      (call-watch function event)))
+      (call-from-c 'sdl3-event-watch-error function event)))
   ;; SDL ignores a watch's answer
   1)
 
@@ -186,17 +186,19 @@ cannot initialise, and SDL is closed then."
                  (call-error "SDL_Init" message)))))))
 
 (defun close-sdl3 ()
-  "SDL_Quit. T when it closed SDL, NIL when SDL was not open. The event watches that are
-left are removed first. An error in one that no POLL-EVENT or WAIT-EVENT has signalled is
-a warning, after SDL is closed. An event watch cannot call it: SDL3-CALL-ERROR."
-  (when *in-watch*
-    (call-error "SDL_Quit" "called from an event watch, while SDL goes through its watches"))
+  "SDL_Quit. T when it closed SDL, NIL when SDL was not open. The event watches and the trays
+that are left are ended first. An error in the function of one that no POLL-EVENT or
+WAIT-EVENT has signalled is a warning, after SDL is closed. Such a function cannot call it:
+SDL3-CALL-ERROR."
+  (when *in-callback*
+    (call-error "SDL_Quit" "called from an event watch or a tray entry, inside SDL"))
   (let ((closed (with-sdl3-float-traps
                   (remove-every-watch)
+                  (destroy-every-tray)
                   (when (sdl3-open-p)
                     (cl-stack-sdl3.ffi:sdl-quit)
                     t)))
-        (failure (take-watch-failure)))
+        (failure (take-callback-failure)))
     (when failure
       (warn "SDL was closed before this was signalled: ~A" failure))
     closed))

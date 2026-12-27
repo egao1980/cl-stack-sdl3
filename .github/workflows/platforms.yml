@@ -49,6 +49,9 @@ jobs:
       - uses: actions/checkout@v5
       # 1 where nobody looks at the screen: cases that show something run there.
       - run: echo "CL_STACK_UI_MAY_SHOW=${{ runner.environment == 'github-hosted' && '1' || '0' }}" >> "$GITHUB_ENV"
+      # On a person's Mac: no Dock icon, and SDL does not come to the front.
+      - if: runner.environment != 'github-hosted'
+        run: echo "SDL_MAC_BACKGROUND_APP=1" >> "$GITHUB_ENV"
       - name: Install build deps (Linux, hosted only)
         if: startsWith(matrix.leg, 'linux')
         run: |
@@ -63,6 +66,8 @@ jobs:
         if: startsWith(matrix.leg, 'linux')
         with:
           server: ${{ endsWith(matrix.leg, 'wayland') && 'wayland' || 'x11' }}
+          # What SDL opens for a tray icon. One leg goes without it, for the error.
+          packages: ${{ matrix.leg != 'linux-arm64-wayland' && 'libgtk-3-0t64 libayatana-appindicator3-1' || '' }}
       - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
       - uses: egao1980/cl-repository/.github/actions/ci@main
         with:

@@ -55,16 +55,30 @@ call SetInputScope, and the message is its HRESULT then.")
                      (sdl3-call-error-function condition)
                      (sdl3-call-error-message condition)))))
 
-(define-condition sdl3-event-watch-error (sdl3-error)
-  ((cause :initarg :cause :reader sdl3-event-watch-error-cause
-          :documentation "The condition the watch signalled, or NIL when it tried to leave by a non-local exit.")
-   (others :initform 0 :accessor event-watch-error-others :reader sdl3-event-watch-error-others
-           :documentation "How many calls of a watch failed after this one, before it was signalled."))
-  (:documentation "The function of an event watch failed. It is not signalled there, inside SDL's
+(define-condition sdl3-callback-error (sdl3-error)
+  ((cause :initarg :cause
+          :reader sdl3-callback-error-cause :reader sdl3-event-watch-error-cause
+          :documentation "The condition the function signalled, or NIL when it tried to leave by a non-local exit.")
+   (others :initform 0 :accessor callback-error-others
+           :reader sdl3-callback-error-others :reader sdl3-event-watch-error-others
+           :documentation "How many calls of such functions failed after this one, before it was signalled."))
+  (:documentation "A Lisp function that SDL called failed. It is not signalled there, inside SDL's
 call, but by the next POLL-EVENT or WAIT-EVENT, before that takes an event. Restart: CONTINUE
-(go on and take the event).")
+(go on and take the event). SDL3-EVENT-WATCH-ERROR and SDL3-TRAY-ERROR say which function."))
+
+(defun report-callback-error (condition stream what)
+  (format stream "~A ~:[tried to leave SDL's call by a non-local exit~;failed: ~:*~A~]~
+                  ~[~:;~:* (and ~D more time~:P after that)~]"
+          what (sdl3-callback-error-cause condition) (sdl3-callback-error-others condition)))
+
+(define-condition sdl3-event-watch-error (sdl3-callback-error)
+  ()
+  (:documentation "The function of an event watch failed.")
   (:report (lambda (condition stream)
-             (format stream "An event watch ~:[tried to leave SDL's call by a non-local exit~;failed: ~:*~A~]~
-                             ~[~:;~:* (and ~D more time~:P after that)~]"
-                     (sdl3-event-watch-error-cause condition)
-                     (sdl3-event-watch-error-others condition)))))
+             (report-callback-error condition stream "An event watch"))))
+
+(define-condition sdl3-tray-error (sdl3-callback-error)
+  ()
+  (:documentation "The function of a tray's entry failed.")
+  (:report (lambda (condition stream)
+             (report-callback-error condition stream "The function of a tray entry"))))

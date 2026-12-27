@@ -5,15 +5,29 @@
 ;;; What the headers say is read here from the vendored files, by a scanner of
 ;;; its own, so the tests do not take the generator's word for it.
 
-(defparameter *supported-platforms* '("windows-amd64")
-  "The pairs cl-stack-sdl3 ships an overlay for in this slice.")
+(defparameter *supported-platforms* '("windows-amd64" "linux-amd64" "linux-arm64" "darwin-arm64")
+  "The pairs cl-stack-sdl3 ships an overlay for.")
+
+(defun may-show-p ()
+  "True where nobody looks at the screen, as on a hosted runner: CL_STACK_UI_MAY_SHOW is 1.
+Cases that show something or take the focus run only there."
+  (equal "1" (uiop:getenv "CL_STACK_UI_MAY_SHOW")))
+
+;; On a person's Mac the suite is a background program: no Dock icon, and SDL does not
+;; bring it to the front when it opens. SDL reads its hints from the environment too, and
+;; there SDL_Quit does not forget them.
+(when (and (uiop:os-macosx-p) (not (may-show-p)))
+  (setf (uiop:getenv "SDL_MAC_BACKGROUND_APP") "1"))
 
 (defparameter *bound-headers*
   '(("SDL_stdinc.h" "SDL_malloc" "SDL_free" "SDL_StepUTF8" "SDL_StepBackUTF8" "SDL_UCS4ToUTF8")
     "SDL_error.h" "SDL_version.h" "SDL_log.h" "SDL_hints.h" "SDL_properties.h"
     "SDL_init.h" "SDL_timer.h" "SDL_rect.h" "SDL_video.h" "SDL_scancode.h"
     "SDL_keycode.h" "SDL_keyboard.h" "SDL_mouse.h" "SDL_events.h"
-    "SDL_clipboard.h" "SDL_dialog.h" "SDL_vulkan.h" "SDL_metal.h")
+    "SDL_clipboard.h" "SDL_dialog.h" "SDL_vulkan.h" "SDL_metal.h"
+    ("SDL_pixels.h" "SDL_GetPixelFormatForMasks")
+    ("SDL_surface.h" "SDL_CreateSurfaceFrom" "SDL_DestroySurface")
+    "SDL_tray.h")
   "The headers the binding covers, in binding order. A string is a whole
 header; a list is a header and the only functions taken from it.")
 
@@ -193,6 +207,10 @@ SDL3-CALL-ERROR and the test fails: never a skip."
      (sdl3:open-sdl3 :subsystems subsystems)
      (unwind-protect (funcall thunk)
        (sdl3:close-sdl3)))))
+
+(defun video-driver ()
+  "The name of the video driver SDL runs with: windows, cocoa, x11, wayland."
+  (ffi:sdl-get-current-video-driver))
 
 (defun set-slots (pointer type &rest names-and-values)
   "Store each value in the slot of that name of the foreign TYPE at POINTER."

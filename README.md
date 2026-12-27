@@ -8,13 +8,14 @@ backend of `ui-protocol` (slice UI1 of
 [ui.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#self-drawn-backend-on-impeller-ui)).
 Applications do not call it: they use `ui-protocol`. It is for people who write or debug a UI backend.
 
-**Status:** Windows x86-64 with SBCL. The only overlay built and published is `windows-amd64`; Linux and macOS are not built.
+**Status:** SBCL on Windows x86-64, Linux x86-64 and arm64 (X11 and Wayland) and macOS arm64. The suite passes on each; the
+Linux and hosted macOS runs use software drivers. Up to 3.4.22.3 only the overlay `windows-amd64` is published.
 
 | | |
 |--|--|
 | ASDF | `cl-stack-sdl3` (and `cl-stack-sdl3/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.3` |
-| Version | `3.4.22.3`: SDL 3.4.22 plus the package revision. Revision 1 adds the [layer for a window host](#for-a-window-host), revision 2 [text input with an input method](#text-input-with-an-input-method); revision 3 rebuilds the native library with [one upstream fix](#patches) |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-sdl3:3.4.22.4` |
+| Version | `3.4.22.4`: SDL 3.4.22 plus the package revision. Revision 1 adds the [layer for a window host](#for-a-window-host), revision 2 [text input with an input method](#text-input-with-an-input-method); revision 3 rebuilds the native library with [one upstream fix](#patches); revision 4 adds the Linux and macOS overlays, the [native handle](#the-native-window), the Metal view, [drag and drop](#drag-and-drop) and [the tray](#the-tray) |
 | Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) |
 
 ## Licence and source
@@ -49,12 +50,16 @@ archive.
 | Overlay | File | State |
 |---------|------|-------|
 | `windows-amd64` | `SDL3.dll` | `scripts/build-sdl3.ps1` (MSVC, static C runtime) |
-| linux, darwin | | later (slice UI6) |
+| `linux-amd64` | `libSDL3.so`, about 4.0 MB | `scripts/build-sdl3.sh`; needs `libc` and `libm` only, glibc 2.35 or newer |
+| `linux-arm64` | `libSDL3.so`, about 3.7 MB | the same |
+| `darwin-arm64` | `libSDL3.dylib`, 2923920 bytes | `scripts/build-sdl3.sh`; needs system libraries only, macOS 12.0 or newer |
 
 Build options: one shared library, Release, SDL's defaults for the subsystems (OpenGL, OpenGL ES,
 Vulkan, HIDAPI on), no static library, no test library, no tests, no examples. On Windows the C runtime
 is static, so `SDL3.dll` imports system DLLs only (`KERNEL32 USER32 GDI32 WINMM IMM32 ole32 OLEAUT32
-VERSION ADVAPI32 SETUPAPI SHELL32`).
+VERSION ADVAPI32 SETUPAPI SHELL32`). On Linux SDL opens the libraries of X11, Wayland, EGL, D-Bus and sound when it
+runs, so the overlay loads without them. The sizes are of the builds of 2026-12-27 (Ubuntu 24.04, a hosted macOS runner).
+The published Linux overlays are built on Ubuntu 22.04, hence glibc 2.35 (Ubuntu 22.04, Debian 12 and newer). A build on a newer system asks for that system's glibc.
 
 Built on 2026-12-25 with MSVC 19.52 (Visual Studio 2026 Build Tools), CMake and Ninja: `SDL3.dll`,
 3012096 bytes, in about 30 seconds.
@@ -80,9 +85,9 @@ platform, the overlay and the files tried. Its restarts are `use-value` (a libra
 
 ## Two packages
 
-- `cl-stack-sdl3.ffi` is generated (`src/bindings.lisp`) and never edited by hand. It covers the 19
-  headers a UI backend needs (`(cl-stack-sdl3.generator:bound-headers)`): one function per fixed-arity
-  prototype (284 of 296), one constant per enum member and integer macro (`+sdl-event-quit+`,
+- `cl-stack-sdl3.ffi` is generated (`src/bindings.lisp`) and never edited by hand. It covers the
+  headers a UI backend needs (`(cl-stack-sdl3.generator:bound-headers)`; of some, such as `SDL_surface.h`, only
+  the functions named there): one function per fixed-arity prototype (310 of 322), one constant per enum member and integer macro (`+sdl-event-quit+`,
   `+sdlk-return+`), one foreign struct per struct with members and the union `sdl-event`,
   `(sdl3-bindings)` (an alist of C name and symbol in header order) and `(sdl3-header-version)`.
   - Names: `SDL_CreateWindow` is `sdl-create-window`, `SDL_GL_CreateContext` is
@@ -113,11 +118,13 @@ platform, the overlay and the files tried. Its restarts are `use-value` (a libra
 | `(system-theme)`, `(window-display-scale window)`, `(window-pixel-density window)`, `(window-size-in-pixels window)` | what SDL knows of the system and a window |
 | `(clipboard-text)`, `(setf clipboard-text)` | the clipboard's text |
 | `(start-text-input window &key type multiline)`, `(stop-text-input window)`, `(text-input-active-p window)`, `(clear-composition window)`, `(set-text-input-area window x y width height &key cursor)`, `(text-input-area window)` | see [Text input with an input method](#text-input-with-an-input-method) |
+| `(window-native-handle window)`, `(create-metal-view window)`, `(metal-view-layer view)`, `(destroy-metal-view view)` | see [The native window](#the-native-window) |
+| `(create-tray pixels width height &key tooltip)` and the rest | see [The tray](#the-tray) |
 | `(check-sdl3-call value function)` | `value`, or `sdl3-call-error` when a raw call gave NIL or a null pointer |
 
 An event is a fresh plist that starts with `:type`: `:quit`, `:user`, `:window` (with `:event`, such as
 `:resized`), `:key-down`, `:key-up`, `:mouse-motion`, `:mouse-button-down`, `:mouse-button-up`,
-`:mouse-wheel`, `:text-input`, `:text-editing`, `:text-editing-candidates`, `:system-theme-changed`. Any other is `(:type :unknown :code <the SDL event type>)`. Octets of a
+`:mouse-wheel`, `:text-input`, `:text-editing`, `:text-editing-candidates`, `:system-theme-changed`, `:drop-begin`, `:drop-position`, `:drop-file`, `:drop-text`, `:drop-complete`. Any other is `(:type :unknown :code <the SDL event type>)`. Octets of a
 text that are not UTF-8 read as U+FFFD.
 
 - `:mod` is on key events and on the pointer's (motion, buttons, wheel). SDL's pointer events carry no
@@ -160,7 +167,8 @@ again. `add-event-watch` while SDL is closed is an `sdl3-call-error`.
   `poll-event` or `wait-event` signals it as `sdl3-event-watch-error`, before it takes an event, so none is
   lost. `sdl3-event-watch-error-cause` is the condition, or NIL for an exit. Of several failures the first is
   kept and `sdl3-event-watch-error-others` counts the rest. Restart `continue`: take the event. What nobody
-  has read when SDL closes is a `warning` of `close-sdl3`.
+  has read when SDL closes is a `warning` of `close-sdl3`. The function of a tray's entry is treated the same, with
+  `sdl3-tray-error`; both are `sdl3-callback-error` (`sdl3-callback-error-cause`, `sdl3-callback-error-others`).
 
 **The window.** `window-display-scale` and `window-pixel-density` are rationals, to 1/96 (`5/4`, `2`);
 `sdl3-call-error` when SDL says 0, as for no window. `window-size-in-pixels` returns width and height.
@@ -174,6 +182,93 @@ cannot read it. Line ends are the clipboard's own (CR LF on Windows). Setting NI
 ```lisp
 (cl-stack-sdl3:check-sdl3-call (cl-stack-sdl3.ffi:sdl-show-window window) "SDL_ShowWindow")
 ```
+
+## The native window
+
+`(window-native-handle window)` is a plist, for a graphics or accessibility library that wants the system's window:
+
+| Driver | Result |
+|--------|--------|
+| Windows | `(:kind :win32 :window HWND)` |
+| macOS | `(:kind :cocoa :window NSWindow*)` |
+| X11 | `(:kind :x11 :window XID :display Display*)`; the XID is an integer |
+| Wayland | `(:kind :wayland :window wl_surface* :display wl_display*)` |
+| any other (`dummy`, `offscreen`) | NIL |
+
+All but the XID are CFFI pointers. They belong to SDL and are good until the window is destroyed. `:kind` says at run time
+which of the two Linux drivers is in use.
+
+`(create-metal-view window)` puts a view with a `CAMetalLayer` into a window on macOS, `(metal-view-layer view)` is the pointer to the
+layer, `(destroy-metal-view view)` takes the view away and returns T. Destroy it before the window. On another system
+`create-metal-view` is an `sdl3-call-error`.
+
+## Drag and drop
+
+What a person drags onto a window comes as events, in this order:
+
+- `(:type :drop-begin :window-id N)`
+- `(:type :drop-position :window-id N :x X :y Y)`, as the pointer moves
+- `(:type :drop-file :window-id N :x X :y Y :path STRING)`, one for each file, or
+  `(:type :drop-text :window-id N :x X :y Y :text STRING)`
+- `(:type :drop-complete :window-id N :x X :y Y)`
+
+The strings are copies: SDL's own are gone at the next event. A path is decoded as UTF-8; a Linux file name that is not UTF-8
+has U+FFFD in it and does not name the file any more. The tests queue these events themselves: no real drag was tested.
+
+## The tray
+
+```lisp
+(let* ((tray (cl-stack-sdl3:create-tray pixels 32 32 :tooltip "Mail"))   ; RGBA octets, 4 for each pixel
+       (more (cl-stack-sdl3:add-tray-entry tray "More" :kind :submenu)))
+  (cl-stack-sdl3:add-tray-entry tray "Open" :function (lambda (entry) (declare (ignore entry)) (open-mail)))
+  (cl-stack-sdl3:add-tray-entry tray nil :kind :separator)
+  (cl-stack-sdl3:add-tray-entry more "Sound" :kind :checkbox :checked t
+                                :function (lambda (entry) (sound (cl-stack-sdl3:tray-entry-checked-p entry)))))
+```
+
+| Name | Does |
+|------|------|
+| `(create-tray pixels width height &key tooltip)` | shows an icon and returns a `tray`. `pixels` is a vector of octets, R G B A, rows from the top, exactly 4 × width × height |
+| `(set-tray-icon tray pixels width height)`, `(tray-tooltip tray)` (`setf`; a string or NIL) | change it |
+| `(destroy-tray tray)` | T, or NIL when it was destroyed before |
+| `(add-tray-entry parent label &key kind checked enabled function)` | adds a `tray-entry` at the end of a tray's menu or of a submenu. `kind` is `:button` (the default), `:checkbox`, `:submenu` or `:separator` (label NIL) |
+| `(remove-tray-entry entry)` | with what is in it; T, or NIL when it was gone |
+| `(tray-entries parent)`, `(tray-entry-kind entry)` | read the menu |
+| `(tray-entry-label entry)`, `(tray-entry-checked-p entry)`, `(tray-entry-enabled-p entry)`, `(tray-entry-function entry)` | read and `setf` |
+| `(click-tray-entry entry)` | does what a person's selection does: T, or NIL and nothing when the entry is disabled |
+
+- SDL's thread only, with `:video` open. The menu lives from `poll-event` or `wait-event`; an entry's function runs inside them, with
+  the entry as its argument and the float traps masked. A checkbox has its new state by then.
+- The function may change the menu, remove its own entry and destroy the tray. It cannot close SDL. **No error crosses C**: see
+  the event watches above; the condition is `sdl3-tray-error`.
+- Nothing is called after `remove-tray-entry` or `destroy-tray`. `close-sdl3` destroys the trays that are left. A destroyed tray or a
+  removed entry is an `sdl3-call-error` that says so.
+- After the last tray SDL queues a `:quit` event when no window is shown. The hint `SDL_QUIT_ON_LAST_WINDOW_CLOSE` set to `0` stops that.
+
+| System | What SDL 3.4.22 does there (read in its source) |
+|--------|------|
+| Windows | the notification area |
+| macOS | the menu bar; the icon is scaled to 22 × 22. `create-tray` brings the program to the front. SDL enables and disables checkboxes only: for another entry the binding makes it anew in its place |
+| Linux | needs GTK 3 (`libgtk-3.so.0`, `libgdk-3.so.0`) and `libayatana-appindicator3.so.1` or `libappindicator3.so.1`, opened by the first `create-tray`. Without them it is an `sdl3-call-error` with the message `Could not load AppIndicator libraries` or `Could not load GTK libraries`; the program can go on without a tray. The desktop must show app indicators too (GNOME needs an extension), and SDL cannot tell when it does not. There is no tooltip. The icon is written to a file in the user's cache directory |
+
+## Platforms
+
+| | Windows | macOS | Linux, X11 | Linux, Wayland |
+|--|--|--|--|--|
+| Thread | any one thread | the first thread of the process: elsewhere `open-sdl3` with `:video` is an `sdl3-call-error` | any one thread | any one thread |
+| OpenGL ES | WGL when the driver has an ES profile, else EGL | none: a window with an ES context fails with `Could not initialize OpenGL / GLES library`. Use Metal | GLX; EGL with the hint `SDL_VIDEO_FORCE_EGL` | EGL always |
+| Density and scale | density 1; the scale is the display's | both are the screen's backing scale (2 on Retina) for a window with `SDL_WINDOW_HIGH_PIXEL_DENSITY`, else 1 | density 1; the scale comes from `SDL_VIDEO_X11_SCALING_FACTOR`, the desktop's settings, `Xft.dpi` or `GDK_SCALE` | density above 1 only for a window with `SDL_WINDOW_HIGH_PIXEL_DENSITY` |
+| New size | before `sdl-set-window-size` returns | the same | when the server has answered: `sdl-sync-window` waits | before it returns |
+
+- **EGL on X11.** `(cl-stack-sdl3.ffi:sdl-set-hint "SDL_VIDEO_FORCE_EGL" "1")` before `open-sdl3`: the video driver reads it when it starts, and
+  `close-sdl3` forgets it. `sdl-egl-get-current-display` is a null pointer under GLX. A renderer that takes EGL images needs this.
+- **A hidden window** gets its size, density, scale and native handle on every system, and `:resized` when its size changes. It gets no
+  focus, so no key or text, and nothing asks to draw it. On Wayland the compositor does not know it before it is shown.
+- **macOS, the Dock.** SDL makes the program a normal one, with a Dock icon, and brings it to the front when video starts. The hint (or
+  environment variable) `SDL_MAC_BACKGROUND_APP` set to `1` stops both.
+- **Wayland, the clipboard.** A program can set it only when the compositor has given it a seat (a keyboard or a pointer). Without one
+  `(setf clipboard-text)` is an `sdl3-call-error`.
+- A hint in the environment wins over `sdl-set-hint`, which returns NIL then. `sdl-set-hint-with-priority` with `+sdl-hint-override+` wins over both.
 
 ## Text input with an input method
 
@@ -223,7 +318,7 @@ What SDL 3.4.22 does on Windows (read in its source, `SDL_windowskeyboard.c` and
 
 ## Threading
 
-- SDL belongs to one thread: the one that calls `open-sdl3`. Every other call (generated functions, GL
+- SDL belongs to one thread: the one that calls `open-sdl3`; on macOS that is the first thread of the process. Every other call (generated functions, GL
   calls, `poll-event`, `wait-event`, `close-sdl3`) comes from that thread. The binding does not check
   this.
 - `push-user-event`, `sdl3-main-thread-p`, `add-event-watch` and `remove-event-watch` are the calls other
@@ -237,6 +332,13 @@ What SDL 3.4.22 does on Windows (read in its source, `SDL_windowskeyboard.c` and
 ```powershell
 .\scripts\build-sdl3.ps1                   # -> lib\windows-amd64\SDL3.dll
 ```
+
+```sh
+./scripts/build-sdl3.sh                    # Linux, macOS -> lib/<os>-<arch>/
+```
+
+On Linux it needs the development packages that `.github/workflows/platforms.yml` installs, and stops when SDL was configured
+without X11, Wayland or EGL.
 
 ## Re-run the generator
 
@@ -257,6 +359,10 @@ is no `int`, and a constant that does not fit its C type.
 
 ## Known limits
 
+- The tray: a person's click was never tested on macOS and Linux, only SDL's own `SDL_ClickTrayEntry`. On Windows a selection is
+  tested as the message Windows sends. Entries go at the end of a menu only: on Windows SDL 3.4.22 misplaces a submenu that is
+  inserted elsewhere (read in its source, `SDL_tray.c`).
+- `SDL_GetTrayEntryEnabled` is always false on Windows; `tray-entry-enabled-p` does not use it.
 - SDL 3.4.22 on Windows keeps the input method's state for one window: the first that starts or stops text
   input. In a second window `clear-composition` and `stop-text-input` act on the first one's input method, so
   stopping text input there turns the input method off in the first (read in its source, `IME_SetWindow`).
@@ -282,6 +388,14 @@ cl-repo test       # Linux, macOS
 cl-repo.cmd test   # Windows
 ```
 
-The GUI test opens SDL and creates a hidden window with an OpenGL ES 3.0 context, so it needs a desktop
+The GUI test opens SDL and creates a hidden window, with an OpenGL ES 3.0 context except on macOS, so it needs a desktop
 session and a driver with an ES profile. It is never skipped. The clipboard test puts the text back that it
 found, as plain text; it is skipped when the clipboard holds something else than text.
+
+No test shows anything to a person. The tray cases run on a private desktop on Windows (`cl-stack-accesskit/desktop`, a dependency of the
+tests there only). On macOS and Linux they run where `CL_STACK_UI_MAY_SHOW` is `1`, as on a hosted runner, and are skipped elsewhere; so is
+the clipboard case on a Mac. Linux and macOS are tested by hand:
+
+```sh
+gh workflow run platforms.yml -f legs='["linux-amd64-x11","linux-arm64-wayland","darwin-arm64-hosted"]'
+```

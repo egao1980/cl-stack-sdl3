@@ -119,6 +119,14 @@ puts the candidate's number and a space before each text on Windows."
           :selected (set-number (cffi:foreign-slot-value event struct :selected-candidate))
           :horizontal (cffi:foreign-slot-value event struct :horizontal))))
 
+(defun drop-event-plist (kind event &optional data-key)
+  "A step of a drag onto a window: where the pointer is, and with DATA-KEY the text or the
+path. It is decoded here: SDL frees it at the next event."
+  (let ((struct '(:struct cl-stack-sdl3.ffi:sdl-drop-event)))
+    (append (event-plist kind event struct :window-id :x :y)
+            (when data-key
+              (list data-key (utf-8-text (cffi:foreign-slot-value event struct :data)))))))
+
 (defun system-theme ()
   "The system's theme, :LIGHT or :DARK. NIL when SDL does not know it."
   (let ((theme (cl-stack-sdl3.ffi:sdl-get-system-theme)))
@@ -154,6 +162,17 @@ puts the candidate's number and a space before each text on Windows."
            (editing-event-plist event))
           ((= type cl-stack-sdl3.ffi:+sdl-event-text-editing-candidates+)
            (candidates-event-plist event))
+          ((= type cl-stack-sdl3.ffi:+sdl-event-drop-begin+)
+           ;; SDL knows no place yet
+           (event-plist :drop-begin event '(:struct cl-stack-sdl3.ffi:sdl-drop-event) :window-id))
+          ((= type cl-stack-sdl3.ffi:+sdl-event-drop-position+)
+           (drop-event-plist :drop-position event))
+          ((= type cl-stack-sdl3.ffi:+sdl-event-drop-file+)
+           (drop-event-plist :drop-file event :path))
+          ((= type cl-stack-sdl3.ffi:+sdl-event-drop-text+)
+           (drop-event-plist :drop-text event :text))
+          ((= type cl-stack-sdl3.ffi:+sdl-event-drop-complete+)
+           (drop-event-plist :drop-complete event))
           ((= type cl-stack-sdl3.ffi:+sdl-event-system-theme-changed+)
            ;; the C event does not say which theme it is now
            (list :type :system-theme-changed :theme (system-theme)))
@@ -171,7 +190,7 @@ SDL puts behind the events of one pump, although events may wait behind it."
 (defun poll-event ()
   "The next event as a plist, or NIL when the queue is empty. Never blocks. When an event
 watch failed since the last call, SDL3-EVENT-WATCH-ERROR, and no event is taken."
-  (signal-watch-failure)
+  (signal-callback-failure)
   (with-sdl3-float-traps
     (cffi:with-foreign-object (event '(:union cl-stack-sdl3.ffi:sdl-event))
       (when (or (cl-stack-sdl3.ffi:sdl-poll-event event)
@@ -183,7 +202,7 @@ watch failed since the last call, SDL3-EVENT-WATCH-ERROR, and no event is taken.
 in that many milliseconds. TIMEOUT-MS is a non-negative integer. When an event watch failed
 since the last call, SDL3-EVENT-WATCH-ERROR, before the wait."
   (check-type timeout-ms (or null (integer 0 #x7FFFFFFF)))
-  (signal-watch-failure)
+  (signal-callback-failure)
   (with-sdl3-float-traps
     (cffi:with-foreign-object (event '(:union cl-stack-sdl3.ffi:sdl-event))
       (cond ((if timeout-ms

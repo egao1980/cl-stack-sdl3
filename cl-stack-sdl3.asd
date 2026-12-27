@@ -1,5 +1,5 @@
 (defsystem "cl-stack-sdl3"
-  :version "3.4.22.3"
+  :version "3.4.22.4"
   :description "CFFI binding and native overlays for SDL3: windows, input, text input, clipboard"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -18,7 +18,8 @@
                (:file "session")
                (:file "events")
                (:file "window")
-               (:file "text-input"))
+               (:file "text-input")
+               (:file "tray"))
   :in-order-to
   ((test-op (test-op "cl-stack-sdl3/tests")))
   ;; Overlays: lib/<os>-<arch>/ per platform, from the :native-library component.
@@ -45,6 +46,8 @@
                "cffi"
                "float-features"
                "bordeaux-threads"
+               ;; a private desktop for the tray's icons
+               (:feature :os-windows "cl-stack-accesskit/desktop")
                (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
@@ -56,7 +59,20 @@
                (:file "events-test")
                (:file "window-host-test")
                (:file "text-input-test")
-               (:file "gl-test"))
+               (:file "gl-test")
+               (:file "platform-test")
+               (:file "tray-test" :if-feature (:not :os-windows))
+               ;; runs cl-stack-sdl3/tray-tests
+               (:file "tray-desktop-test" :if-feature :os-windows))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
+
+;; Windows only: the tray cases. The suite above starts them on a private desktop; they
+;; refuse to run on another.
+(defsystem "cl-stack-sdl3/tray-tests"
+  :depends-on ("cl-stack-sdl3/tests")
+  :pathname "tests"
+  :serial t
+  :components ((:file "tray-cases")
+               (:file "tray-test")))

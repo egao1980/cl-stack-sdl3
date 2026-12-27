@@ -44,7 +44,8 @@
    (lambda ()
      (ok (zerop (ffi:sdl-was-init 0)) "SDL is closed before the test")
      ;; SDL_HINT_VIDEO_DRIVER: a driver SDL does not have, so SDL_Init fails.
-     (ok (ffi:sdl-set-hint "SDL_VIDEO_DRIVER" "no-such-driver"))
+     (ok (ffi:sdl-set-hint-with-priority "SDL_VIDEO_DRIVER" "no-such-driver" ffi:+sdl-hint-override+)
+         "above a driver named in the environment")
      (unwind-protect
           (let ((seen nil) (result :unset))
             (setf result (handler-case (sdl3:open-sdl3)
@@ -144,7 +145,10 @@
                 (describe-event '(:struct ffi:sdl-keyboard-event)
                                 :type ffi:+sdl-event-key-up+ :window-id 78 :scancode 5 :key 98
                                 :mod ffi:+sdl-kmod-rshift+ :down nil :repeat t)))
-     (ok (equal "SDL_EVENT_USER+2 (timestamp=0 windowid=9 code=42 data1=0000000000001234 data2=0000000000005678)"
+     (ok (equal (format nil "SDL_EVENT_USER+2 (timestamp=0 windowid=9 code=42 data1=~A data2=~A)"
+                        ;; C's %p
+                        (if (uiop:os-windows-p) "0000000000001234" "0x1234")
+                        (if (uiop:os-windows-p) "0000000000005678" "0x5678"))
                 (describe-event '(:struct ffi:sdl-user-event)
                                 :type (+ ffi:+sdl-event-user+ 2) :window-id 9 :code 42
                                 :data1 (cffi:make-pointer #x1234) :data2 (cffi:make-pointer #x5678))))

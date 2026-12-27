@@ -23,9 +23,14 @@
      (ok (ffi:sdl-gl-set-attribute ffi:+sdl-gl-context-minor-version+ 0))
      (let ((window (ffi:sdl-create-window "cl-stack-sdl3 test" 320 240
                                           (logior ffi:+sdl-window-hidden+ ffi:+sdl-window-opengl+))))
-       (ok (and (cffi:pointerp window) (not (cffi:null-pointer-p window)))
-           (format nil "SDL_CreateWindow gave a window~@[: ~A~]"
-                   (and (cffi:null-pointer-p window) (ffi:sdl-get-error))))
+       (if (uiop:os-macosx-p)
+           ;; SDL's ES context is EGL's, and macOS has no EGL: Metal is the way there
+           (ok (and (cffi:null-pointer-p window)
+                    (search "GLES library" (ffi:sdl-get-error)))
+               (format nil "macOS has no OpenGL ES: ~A" (ffi:sdl-get-error)))
+           (ok (and (cffi:pointerp window) (not (cffi:null-pointer-p window)))
+               (format nil "SDL_CreateWindow gave a window~@[: ~A~]"
+                       (and (cffi:null-pointer-p window) (ffi:sdl-get-error)))))
        (unless (cffi:null-pointer-p window)
          (unwind-protect
               (let ((flags (ffi:sdl-get-window-flags window))
@@ -68,3 +73,36 @@
                              (remove :window (drain-events) :key (lambda (event) (getf event :type))
                                                              :test-not #'eq)))
              "the window's events are in the queue: it was destroyed"))))))
+
+(defun es-context-from-egl-p ()
+  "Whether SDL makes an OpenGL ES 3.0 context with EGL now, and its GL_VERSION."
+  (ffi:sdl-gl-reset-attributes)
+  (ffi:sdl-gl-set-attribute ffi:+sdl-gl-context-profile-mask+ ffi:+sdl-gl-context-profile-es+)
+  (ffi:sdl-gl-set-attribute ffi:+sdl-gl-context-major-version+ 3)
+  (let* ((window (sdl3:check-sdl3-call
+                  (ffi:sdl-create-window "cl-stack-sdl3 test" 64 64
+                                         (logior ffi:+sdl-window-hidden+ ffi:+sdl-window-opengl+))
+                  "SDL_CreateWindow"))
+         (context (sdl3:check-sdl3-call (ffi:sdl-gl-create-context window) "SDL_GL_CreateContext")))
+    (unwind-protect
+         (values (not (cffi:null-pointer-p (ffi:sdl-egl-get-current-display)))
+                 (gl-string +gl-version+))
+      (ffi:sdl-gl-destroy-context context)
+      (ffi:sdl-destroy-window window))))
+
+(deftest the-es-context-of-linux-comes-from-egl-when-asked
+  (if (or (uiop:os-windows-p) (uiop:os-macosx-p))
+      (skip "Linux only")
+      (let ((x11 nil))
+        (with-sdl3 (:video :events)
+          (setf x11 (equal "x11" (video-driver)))
+          (multiple-value-bind (egl version) (es-context-from-egl-p)
+            (ok (eq (not x11) egl)
+                (format nil "~A without the hint: ~:[GLX~;EGL~], ~A" (video-driver) egl version))))
+        (sdl3:call-with-sdl3-float-traps
+         (lambda ()
+           ;; read when the video subsystem opens
+           (ok (ffi:sdl-set-hint "SDL_VIDEO_FORCE_EGL" "1"))
+           (with-sdl3 (:video :events)
+             (multiple-value-bind (egl version) (es-context-from-egl-p)
+               (ok egl (format nil "~A with it: EGL, ~A" (video-driver) version)))))))))
